@@ -142,6 +142,17 @@ class GuardAuditTests(unittest.TestCase):
         shutil.copy2(ROOT / "ysm-guard.py", inst / "ysm-guard.py")
         self.assertTrue(guard.self_integrity_check(), "identical mother copy should pass self-check")
 
+    def test_watch_and_admin_health_core_cover_required_files(self):
+        required = {"cover-pool.php", "cover-worker.php", "update-archive-check.php",
+                    "js/ysm-sanitize.js", "js/ysm-actions.js", "vendor/purify.min.js"}
+        self.assertTrue(required.issubset(set(guard.WATCH_FILES)),
+                        "ysm-guard WATCH_FILES missing: " + str(sorted(required - set(guard.WATCH_FILES))))
+        admin = (ROOT / "ysm-admin").read_text(encoding="utf-8")
+        for var in ("HC_CORE=", "RC_CORE="):
+            line = next(l for l in admin.splitlines() if l.strip().startswith(var))
+            for f in required:
+                self.assertIn(" " + f, line, var + " missing " + f)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

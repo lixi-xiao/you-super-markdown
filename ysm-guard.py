@@ -87,6 +87,12 @@ WATCH_FILES = [
     # v6.4.9：补齐被所有入口 include / 对外提供服务的未监控服务端入口
     'avatar.php',           # 站内首字母头像 SVG
     'cover.php',            # 封面池/补图
+    'cover-pool.php',       # v6.5.2：封面池共享抓取/缩略/落盘实现（cover.php/cover-worker.php include）
+    'cover-worker.php',     # v6.5.2：封面池 CLI 后台补图 worker
+    'update-archive-check.php', # v6.5.2：后台更新包成员安全预检
+    'js/ysm-sanitize.js',   # v6.5.2：CSP 必需 HTML 净化器
+    'js/ysm-actions.js',    # v6.5.2：CSP 必需受控动作/分页器
+    'vendor/purify.min.js', # v6.5.2：CSP 必需 DOMPurify 本地依赖
     'font.php',             # 自定义字体受控下载
     'music.php',            # 音乐代理入口（含内部处理器 require）
     'music/qq.php',

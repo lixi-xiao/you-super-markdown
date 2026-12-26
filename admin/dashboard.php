@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../utils.php';
+require_once __DIR__ . '/../update-archive-check.php';
 // v6.0.0：语言启停列表（ysmAllLangs / ysmSupportedLangs）
 require_once __DIR__ . '/../lib/i18n.php';
 // v6.1.0：服务端输出层 i18n（后台同样按当前语言输出）
@@ -344,28 +345,15 @@ if (isset($_POST['ajax']) && $_POST['ajax'] === 'upload_package') {
         echo json_encode(['success' => false, 'error' => tn('admin.err_save_failed')], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    // 尝试读取版本信息
-    $targetVersion = '';
-    $tmpDir = tempnam(sys_get_temp_dir(), 'ysm');
-    unlink($tmpDir);
-    mkdir($tmpDir, 0755, true);
-    if ($ext === 'zip') {
-        $zip = new ZipArchive();
-        if ($zip->open($pkgPath) === true) {
-            $zip->extractTo($tmpDir);
-            $zip->close();
-        }
-    } else {
-        shell_exec("tar -xzf \"$pkgPath\" -C \"$tmpDir\" 2>/dev/null");
+    // v6.5.2：解压前校验归档成员（与 ysm-admin archive_members_safe 同口径），只读取顶层 version.json，不解压任何成员。
+    $archive = updateArchiveReadVersion($pkgPath, $ext);
+    if (!is_array($archive)) {
+        @unlink($pkgPath);
+        echo json_encode(['success' => false, 'error' => tn('admin.err_format_unsupported')], JSON_UNESCAPED_UNICODE);
+        exit;
     }
-    $verFile = $tmpDir . '/version.json';
-    if (file_exists($verFile)) {
-        $verData = json_decode(file_get_contents($verFile), true);
-        $targetVersion = $verData['version'] ?? '';
-    }
-    // 清理临时目录
-    array_map('unlink', glob("$tmpDir/*.*"));
-    rmdir($tmpDir);
+    $verData = json_decode((string)($archive['version_raw'] ?? ''), true);
+    $targetVersion = is_array($verData) ? (string)($verData['version'] ?? '') : '';
     echo json_encode([
         'success' => true,
         'package_path' => $pkgPath,

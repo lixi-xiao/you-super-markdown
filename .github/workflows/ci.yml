@@ -1,0 +1,37 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, mbstring, curl, gd, zip, openssl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PHP regression
+        run: php tests/php/run.php
+      - name: PHP concurrency
+        run: php tests/php/concurrency.php
+      - name: PHP HTTP smoke
+        run: php tests/php/http_smoke.php
+      - name: Python guard audit tests
+        run: python3 -m unittest discover -s tests/python -p "test_*.py" -v
+      - name: JS syntax
+        run: |
+          node --check js/main.js
+          node --check js/md-preview.js
+          node --check js/links-admin.js
+          node --check js/ysm-actions.js
+          node --check js/ysm-sanitize.js
+          node --check js/ysm-fp.js
+      - name: Python syntax
+        run: python3 -c "import ast; ast.parse(open('ysm-guard.py', encoding='utf-8').read()); print('ysm-guard.py syntax ok')"

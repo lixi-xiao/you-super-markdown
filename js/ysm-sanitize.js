@@ -20,7 +20,9 @@
         if (window.DOMPurify && typeof window.DOMPurify.sanitize === "function") {
             hook();
             return window.DOMPurify.sanitize(s, {
-                USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }
+                USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
+                // v6.4.9：允许 target（DOMPurify 默认剥离），由 afterSanitizeAttributes 钩子补 rel=noopener noreferrer
+                ADD_ATTR: ["target"]
             });
         }
         var d = document.createElement("div");

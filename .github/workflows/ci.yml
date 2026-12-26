@@ -25,6 +25,8 @@ jobs:
         run: php tests/php/http_smoke.php
       - name: Python guard audit tests
         run: python3 -m unittest discover -s tests/python -p "test_*.py" -v
+      - name: Beta AI regression
+        run: php tests/php/ai_beta.php
       - name: JS syntax
         run: |
           node --check js/main.js

@@ -12,6 +12,8 @@ html[data-ui="ops"] {
     --ops-hover: #262B31;
     --ops-line: #262C33;
     --ops-line-strong: #39424C;
+    --ops-control-border: #6F7B87;
+    --ops-control-border-hover: #84909C;
     --ops-ink: #ECE8DF;
     --ops-ink-2: #B8B4AA;
     --ops-ink-3: #9C988E;
@@ -416,7 +418,7 @@ html[data-ui="ops"] .btn {
     justify-content: center;
     gap: 6px;
     padding: 9px 16px;
-    border: 1px solid var(--ops-line-strong);
+    border: 1px solid var(--ops-control-border);
     border-radius: var(--ops-radius-control);
     background: #20262D;
     color: var(--ops-ink);
@@ -431,7 +433,7 @@ html[data-ui="ops"] .btn {
 }
 
 html[data-ui="ops"] .btn:hover {
-    border-color: #586570;
+    border-color: var(--ops-control-border-hover);
     background: #262D34;
     color: var(--ops-ink);
 }
@@ -514,7 +516,7 @@ html[data-ui="ops"] .form-select,
 html[data-ui="ops"] .form-textarea {
     width: 100%;
     padding: 10px 12px;
-    border: 1px solid var(--ops-line);
+    border: 1px solid var(--ops-control-border);
     border-radius: var(--ops-radius-control);
     background: var(--ops-raised);
     color: var(--ops-ink);
@@ -527,7 +529,7 @@ html[data-ui="ops"] .form-textarea {
 html[data-ui="ops"] .form-input:hover,
 html[data-ui="ops"] .form-select:hover,
 html[data-ui="ops"] .form-textarea:hover {
-    border-color: var(--ops-line-strong);
+    border-color: var(--ops-control-border-hover);
 }
 
 html[data-ui="ops"] .form-input:focus,
@@ -546,9 +548,28 @@ html[data-ui="ops"] .form-textarea::placeholder {
 }
 
 html[data-ui="ops"] .form-input[type="file"] {
-    padding: 7px 10px;
+    padding: 6px 8px;
     color: var(--ops-ink-2);
     font-size: 12.5px;
+}
+
+html[data-ui="ops"] .form-input[type="file"]::file-selector-button {
+    margin: 0 12px 0 0;
+    padding: 7px 12px;
+    border: 1px solid var(--ops-control-border);
+    border-radius: 5px;
+    background: #20262D;
+    color: var(--ops-ink);
+    font-family: var(--ops-font);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 140ms var(--ops-ease-out), border-color 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"] .form-input[type="file"]::file-selector-button:hover {
+    background: var(--ops-hover);
+    border-color: var(--ops-control-border-hover);
 }
 
 html[data-ui="ops"] .form-hint {
@@ -625,6 +646,38 @@ html[data-ui="ops"] td code {
     color: var(--ops-ink);
 }
 
+/* 文章列表（有数据态）：固定三列、时间等宽数字、长标题单行省略。 */
+html[data-ui="ops"] .table-wrap table:has(.btn-link) {
+    table-layout: fixed;
+}
+
+html[data-ui="ops"] .table-wrap table:has(.btn-link) th:nth-child(2),
+html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(2) {
+    width: 168px;
+    font-family: var(--ops-number);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+html[data-ui="ops"] .table-wrap table:has(.btn-link) th:nth-child(3),
+html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(3) {
+    width: 76px;
+    text-align: right;
+}
+
+html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(1) {
+    width: auto;
+    min-width: 0;
+}
+
+html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(1) .inline-link {
+    display: block;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* ---------- 提示消息 ---------- */
 html[data-ui="ops"] .msg {
     display: flex;
@@ -682,6 +735,23 @@ html[data-ui="ops"] .empty-state {
     border: 1px dashed var(--ops-line-strong);
     border-radius: var(--ops-radius-card);
     background: rgba(13, 15, 17, 0.32);
+}
+
+/* 空态只保留一层虚线“校样台”：去掉外层卡片的底/边/内边距。 */
+html[data-ui="ops"] .card:has(.empty-state) {
+    padding: 0;
+    margin-bottom: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+html[data-ui="ops"] .card:has(.empty-state):hover {
+    border-color: transparent;
+}
+
+html[data-ui="ops"] .card:has(.empty-state) .card-title {
+    margin-bottom: 12px;
 }
 
 html[data-ui="ops"] .empty-state svg {
@@ -837,14 +907,14 @@ html[data-ui="ops"] .sidebar-overlay {
     -webkit-backdrop-filter: none;
 }
 
-html[data-ui="ops"] .sidebar-overlay.active {
-    display: block;
-    animation: none;
-}
-
 @media (max-width: 768px) {
     html[data-ui="ops"] .mobile-topbar {
         display: flex;
+    }
+
+    html[data-ui="ops"] .sidebar-overlay.active {
+        display: block;
+        animation: none;
     }
 
     html[data-ui="ops"] .sidebar {
@@ -855,10 +925,14 @@ html[data-ui="ops"] .sidebar-overlay.active {
         transform: translateX(-100%);
         transition: transform 180ms var(--ops-ease-out);
         z-index: 60;
+        visibility: hidden;
+        pointer-events: none;
     }
 
     html[data-ui="ops"] .sidebar.open {
         transform: translateX(0);
+        visibility: visible;
+        pointer-events: auto;
     }
 
     html[data-ui="ops"] .main {
@@ -895,6 +969,16 @@ html[data-ui="ops"] .sidebar-overlay.active {
 
     html[data-ui="ops"] .empty-state {
         padding: 28px 14px 26px;
+    }
+
+    html[data-ui="ops"] .table-wrap table:has(.btn-link) th:nth-child(2),
+    html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(2) {
+        width: 112px;
+    }
+
+    html[data-ui="ops"] .table-wrap table:has(.btn-link) th:nth-child(3),
+    html[data-ui="ops"] .table-wrap table:has(.btn-link) td:nth-child(3) {
+        width: 58px;
     }
 
     html[data-ui="ops"] th,

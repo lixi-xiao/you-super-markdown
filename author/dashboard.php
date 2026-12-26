@@ -192,7 +192,7 @@ if (is_dir($articlesDir)) {
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('author.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('author.001') ?>" aria-controls="sidebar" aria-expanded="false">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('author.002') ?></div>
@@ -406,9 +406,27 @@ if (is_dir($articlesDir)) {
 
 <script nonce="<?= ysmCspNonceValue() ?>">
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
-    document.getElementById('sidebarOverlay').classList.toggle('active');
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb) return;
+    var open = !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    if (ov) ov.classList.toggle('active', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && btn && window.matchMedia('(max-width: 768px)').matches && document.activeElement !== btn) btn.focus();
 }
+document.addEventListener('keydown', function(ev) {
+    if (ev.key !== 'Escape') return;
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !sb.classList.contains('open')) return;
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    sb.classList.remove('open');
+    if (ov) ov.classList.remove('active');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
 // 登出走 POST + CSRF
 function bindLogoutSubmit(e) {
     e.preventDefault();

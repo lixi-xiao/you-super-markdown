@@ -1747,3 +1747,71 @@ html[data-ui="ops"] .channel-tab:hover:not(.active) {
         min-height: 46px;
     }
 }
+
+/* 切片3复审：运行时反馈语义类（JS 只切类，不在静态 HTML 新增 inline style） */
+html[data-ui="ops"] .ops-smtp-result {
+    border: 1px solid transparent;
+}
+
+html[data-ui="ops"] .ops-smtp-result.ops-soft-ok {
+    border-color: rgba(70, 197, 140, 0.26);
+}
+
+html[data-ui="ops"] .ops-smtp-result.ops-soft-danger {
+    border-color: rgba(255, 93, 108, 0.28);
+}
+
+html[data-ui="ops"] .ops-report-failure {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    z-index: 99999;
+    transform: translateX(-50%);
+    max-width: 92vw;
+    padding: 10px 16px;
+    border: 1px solid rgba(255, 93, 108, 0.42);
+    border-left: 3px solid var(--ops-danger-link);
+    border-radius: var(--ops-radius-control);
+    background: var(--ops-surface);
+    color: var(--ops-ink);
+    font-family: var(--ops-font);
+    font-size: 13px;
+    line-height: 1.5;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+    overflow-wrap: anywhere;
+}
+
+/* 超管创建用户：1366 五列网格，密码列给足宽度；中段两列，390 单列。 */
+html[data-ui="ops"] .ops-user-create-form > .form-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(300px, 1.5fr) minmax(120px, 0.8fr) auto;
+    gap: 12px 14px;
+    align-items: end;
+}
+
+html[data-ui="ops"] .ops-user-create-form > .form-row > .form-group {
+    flex: initial;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+html[data-ui="ops"] .ops-user-create-form .form-label {
+    white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+    html[data-ui="ops"] .ops-user-create-form > .form-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    html[data-ui="ops"] .ops-user-create-form > .form-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* 长菜单时让 .sidebar-nav 在抽屉内独立滚动到退出登录。 */
+html[data-ui="ops"] .sidebar-nav {
+    min-height: 0;
+}

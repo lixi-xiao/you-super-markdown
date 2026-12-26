@@ -1169,7 +1169,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
             <?= t('admin.488') ?>
         </div>
-        <form method="post" class="need-challenge">
+        <form method="post" class="need-challenge ops-user-create-form">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="action" value="create_user">
             <input type="hidden" name="challenge_code">
@@ -3240,7 +3240,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <button class="btn btn-secondary" data-ysm-click="testSmtpMail"><?= t('admin.300') ?></button>
             <span style="color:var(--text-muted);font-size:0.82em;margin-left:8px"><?= t('admin.301') ?></span>
         </div>
-        <div id="smtpTestResult" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:0.9em"></div>
+        <div id="smtpTestResult" class="ops-smtp-result" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:0.9em"></div>
     </div>
 
     <div class="card">
@@ -3266,23 +3266,30 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         var el = document.getElementById('smtpTestResult');
         el.style.display = 'block';
         el.textContent = TK('admin.306');
+        el.classList.remove('ops-soft-ok', 'ops-soft-danger');
         el.style.color = 'var(--text-secondary)';
         fetch('<?= $_SERVER['SCRIPT_NAME'] ?>', { method: 'POST', body: fd })
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (d.success) {
-                    el.style.background = 'rgba(46,204,113,0.15)';
-                    el.style.color = '#2ecc71';
-                    el.textContent = '✅ ' + t('admin.307').replace('{email}', '<?= htmlspecialchars($smtpAdminEmail ?: "") ?>');
+                    el.style.color = '';
+                    el.style.background = '';
+                    el.classList.remove('ops-soft-ok', 'ops-soft-danger');
+                    el.classList.add('ops-soft-ok');
+                    el.textContent = '✅ ' + TK('admin.307').replace('{email}', '<?= htmlspecialchars($smtpAdminEmail ?: "") ?>');
                 } else {
-                    el.style.background = 'rgba(255,80,80,0.15)';
-                    el.style.color = '#ff6060';
+                    el.style.color = '';
+                    el.style.background = '';
+                    el.classList.remove('ops-soft-ok', 'ops-soft-danger');
+                    el.classList.add('ops-soft-danger');
                     el.textContent = '❌ ' + (d.error || TK('admin.308'));
                 }
             })
             .catch(function() {
-                el.style.background = 'rgba(255,80,80,0.15)';
-                el.style.color = '#ff6060';
+                el.style.color = '';
+                el.style.background = '';
+                el.classList.remove('ops-soft-ok', 'ops-soft-danger');
+                el.classList.add('ops-soft-danger');
                 el.textContent = '❌ ' + TK('admin.309');
             });
     }
@@ -3693,7 +3700,7 @@ function ysmOpenUserDetail(btn) {
                 if (res && res.success) return;
                 if (tries++ < 1) { setTimeout(report, 800); return; }
                 var _b = document.createElement('div');
-                _b.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;background:#dc2626;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:92vw';
+                _b.className = 'ops-report-failure';
                 _b.textContent = TK('admin.364');
                 document.body.appendChild(_b);
                 setTimeout(function() { if (_b.parentNode) _b.parentNode.removeChild(_b); }, 7000);

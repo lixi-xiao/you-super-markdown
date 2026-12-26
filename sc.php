@@ -518,7 +518,7 @@ $richZipErrMsg = [
 $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 ?>
 <!DOCTYPE html>
-<html lang="<?= ysmLocale() ?>" data-admin="station">
+<html lang="<?= ysmLocale() ?>" data-admin="station" data-ui="ops" data-page="editor">
 <head>
 <script src="vendor/purify.min.js?v=<?= @filemtime(__DIR__ . '/vendor/purify.min.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
 <script src="js/ysm-sanitize.js?v=<?= @filemtime(__DIR__ . '/js/ysm-sanitize.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
@@ -531,6 +531,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 <!-- v5.4.0-beta：AI 浮层组件样式（tw.min.css 先于 admin.css 加载，仅追加 .ai-* 组件类，不改既有选择器） -->
 <link rel="stylesheet" href="css/tw.min.css?v=<?= @filemtime(__DIR__ . '/css/tw.min.css') ?>">
 <link rel="stylesheet" href="css/admin.css?v=<?= @filemtime(__DIR__ . '/css/admin.css') ?>">
+<link rel="stylesheet" href="css/admin-ops.css?v=<?= @filemtime(__DIR__ . '/css/admin-ops.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案运行时翻译 -->
 <script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script nonce="<?= ysmCspNonceValue() ?>" src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
@@ -557,6 +558,14 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 </script>
 </head>
 <body>
+
+<div class="mobile-topbar" id="mobileTopbar">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('admin.001') ?>" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <div class="mobile-topbar-title"><?= t('admin.509') ?></div>
+</div>
+<div class="sidebar-overlay" id="sidebarOverlay" data-ysm-click="toggleSidebar"></div>
 
 <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -606,182 +615,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
     <?php if ($richZipOk): ?><div class="msg msg-success"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('editor.zip_done_head') ?><?= $richZipMd ?><?= t('editor.zip_done_mid1') ?><?= $richZipImg ?><?= t('editor.zip_done_mid2') ?><?= $richZipVid ?><?= t('editor.zip_done_tail') ?></div><?php endif; ?>
     <?php if ($richZipErrMsg): ?><div class="msg msg-error"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><?= htmlspecialchars($richZipErrMsg) ?></div><?php endif; ?>
 
-    <div class="card">
-        <div class="card-title">
-            <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <?= t('admin.508') ?>
-        </div>
-        <form method="post" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
-            <div class="method-tabs" id="methodTabs">
-                <button type="button" class="method-tab active" data-method="file"><?= t('editor.004') ?></button>
-                <button type="button" class="method-tab" data-method="url"><?= t('editor.005') ?></button>
-                <button type="button" class="method-tab" data-method="paste"><?= t('editor.006') ?></button>
-                <button type="button" class="method-tab" data-method="rich"><?= t('editor.007') ?></button>
-            </div>
-            <div class="method-panel active" data-panel="file">
-                <div class="form-group">
-                    <div class="upload-zone" id="uploadZone">
-                        <div class="upload-zone-icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
-                        <div class="upload-zone-text"><?= t('editor.008') ?></div>
-                        <div class="upload-zone-hint"><?= t('editor.009') ?></div>
-                        <input type="file" name="markdown_file" accept=".md,.txt,.markdown,.zip" id="fileInput" class="upload-zone-input">
-                    </div>
-                    <div class="file-info" id="fileInfo" style="display:none">
-                        <span class="file-info-name" id="fileInfoName"></span>
-                        <button type="button" class="file-info-remove" id="fileRemoveBtn">&times;</button>
-                    </div>
-                    <!-- v6.3.2：选中 .md/.txt 后可先在本地渲染预览，确认无误再提交 -->
-                    <div class="md-preview-bar">
-                        <button type="button" class="btn btn-sm btn-outline" id="filePreviewBtn" data-md-preview-file="fileInput" style="display:none"><?= t('editor.076') ?></button>
-                    </div>
-                </div>
-            </div>
-            <div class="method-panel" data-panel="url">
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.010') ?></label>
-                    <input class="form-input" type="url" name="url" placeholder="https://example.com/doc.md">
-                </div>
-            </div>
-            <div class="method-panel" data-panel="paste">
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.011') ?></label>
-                    <textarea class="form-input" name="content" id="contentArea" style="min-height:160px;font-family:monospace" placeholder="<?= t('editor.012') ?>"></textarea>
-                    <p class="form-hint" id="charCount"></p>
-                    <div class="md-preview-bar">
-                        <button type="button" class="btn btn-sm btn-outline" data-md-preview="contentArea" data-md-preview-title="<?= t('editor.076') ?>"><?= t('editor.076') ?></button>
-                        <span class="form-hint"><?= t('editor.082') ?></span>
-                    </div>
-                </div>
-            </div>
-            <div class="method-panel" data-panel="rich">
-                <div class="form-group">
-                    <p class="form-hint" style="margin-top:0"><?= t('editor.013') ?><strong><?= t('editor.014') ?></strong><?= t('editor.015') ?></p>
-                    <div class="upload-zone" id="richZipZone">
-                        <div class="upload-zone-icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
-                        <div class="upload-zone-text"><?= t('editor.016') ?></div>
-                        <div class="upload-zone-hint"><?= t('editor.017') ?></div>
-                        <input type="file" id="richZipInput" accept=".zip" class="upload-zone-input">
-                    </div>
-                    <div class="file-info" id="richZipInfo" style="display:none">
-                        <span class="file-info-name" id="richZipInfoName"></span>
-                        <button type="button" class="file-info-remove" id="richZipRemoveBtn">&times;</button>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label class="form-label"><?= t('editor.018') ?></label>
-                        <input class="form-input" id="richAuthor" placeholder="<?= t('editor.019') ?>">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label"><?= t('editor.020') ?></label>
-                        <select class="form-select" id="richLicense">
-                            <option value="CC BY-NC-SA 4.0" selected>CC BY-NC-SA 4.0</option>
-                            <option value="CC BY 4.0">CC BY 4.0</option>
-                            <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
-                            <option value="CC BY-NC 4.0">CC BY-NC 4.0</option>
-                            <option value="CC BY-ND 4.0">CC BY-ND 4.0</option>
-                            <option value="CC BY-NC-ND 4.0">CC BY-NC-ND 4.0</option>
-                            <option value="CC0 1.0">CC0 1.0</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label class="form-label"><?= t('editor.021') ?></label>
-                        <input class="form-input" id="richCategory" placeholder="<?= t('editor.022') ?>">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label"><?= t('editor.023') ?></label>
-                        <input class="form-input" id="richTags" placeholder="PHP, Markdown">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.024') ?></label>
-                    <textarea class="form-input" id="richExcerpt" style="min-height:56px" placeholder="<?= t('editor.025') ?>"></textarea>
-                </div>
-                <!-- v4.1.6：富媒体包发布方式——立即发布 / 存草稿 / 定时发布（默认立即发布，与编辑器一致） -->
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.026') ?></label>
-                    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-                        <select class="form-select" id="richPublishStatus" data-ysm-change="publishStatus">
-                            <option value="published"><?= t('editor.027') ?></option>
-                            <option value="draft"><?= t('editor.028') ?></option>
-                            <option value="scheduled"><?= t('editor.029') ?></option>
-                        </select>
-                        <span class="form-hint"><?= t('editor.030') ?></span>
-                    </div>
-                </div>
-                <div class="form-group" id="richPublishAtRow" style="display:none">
-                    <label class="form-label"><?= t('editor.031') ?></label>
-                    <input type="datetime-local" class="form-input" id="richPublishAt">
-                </div>
-                <div class="form-group" id="richProgressWrap" style="display:none">
-                    <div style="display:flex;justify-content:space-between;font-size:0.85em;color:var(--text-muted);margin-bottom:6px"><span id="richProgressText"><?= t('editor.032') ?></span><span id="richProgressSize"></span></div>
-                    <div style="height:8px;background:#eef1f6;border-radius:999px;overflow:hidden"><div id="richProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#06b6d4);border-radius:999px;transition:width .2s"></div></div>
-                </div>
-                <button type="button" class="btn btn-primary" id="richSubmitBtn"><?= t('editor.033') ?></button>
-                <span class="form-hint" id="richStatusHint" style="margin-left:10px"></span>
-            </div>
-            <!-- v3.3.1-fix：纯文档（文件/链接/粘贴）通用字段区——富媒体 tab 激活时由 JS 隐藏，避免与富媒体自己的字段重复 -->
-            <div id="docCommonFields">
-            <div class="form-group">
-                <label class="form-label"><?= t('editor.034') ?></label>
-                <input class="form-input" name="title" placeholder="<?= t('editor.035') ?>">
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.018') ?></label>
-                    <input class="form-input" name="author" placeholder="<?= t('editor.019') ?>">
-                </div>
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.020') ?></label>
-                    <select class="form-select" name="license">
-                        <option value="CC BY-NC-SA 4.0" selected>CC BY-NC-SA 4.0</option>
-                        <option value="CC BY 4.0">CC BY 4.0</option>
-                        <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
-                        <option value="CC BY-NC 4.0">CC BY-NC 4.0</option>
-                        <option value="CC BY-ND 4.0">CC BY-ND 4.0</option>
-                        <option value="CC BY-NC-ND 4.0">CC BY-NC-ND 4.0</option>
-                        <option value="CC0 1.0">CC0 1.0</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.021') ?></label>
-                    <input class="form-input" name="category" placeholder="<?= t('editor.022') ?>">
-                </div>
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.023') ?></label>
-                    <input class="form-input" name="tags" placeholder="PHP, Markdown">
-                </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label"><?= t('editor.024') ?></label>
-                <textarea class="form-input" name="excerpt" style="min-height:56px" placeholder="<?= t('editor.025') ?>"></textarea>
-            </div>
-            <!-- v4.0.0：发布状态（立即发布 / 存草稿 / 定时发布） -->
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label"><?= t('editor.026') ?></label>
-                    <select class="form-select" name="publish_status" data-ysm-change="publishStatus">
-                        <option value="published" selected><?= t('editor.027') ?></option>
-                        <option value="draft"><?= t('editor.036') ?></option>
-                        <option value="scheduled"><?= t('editor.029') ?></option>
-                    </select>
-                </div>
-                <div class="form-group publish-at-row" style="display:none">
-                    <label class="form-label"><?= t('editor.031') ?></label>
-                    <input type="datetime-local" class="form-input" name="publish_at">
-                </div>
-            </div>
-            <button type="submit" class="btn btn-primary"><?= t('editor.037') ?></button>
-            </div>
-        </form>
-    </div>
-
-    <div class="card">
+    <div class="card ops-doc-list-card">
         <div class="card-title">
             <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
             <?= t('admin.611', ['n' => count($docItems)]) ?>
@@ -800,12 +634,12 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
             // v4.0.0：列表状态标记（草稿 / 定时 / 已发布）
             $fStatus = $f['meta']['status'] ?? 'published';
             $fStatusLabel = '已发布';
-            $fStatusBadge = '';
-            if ($fStatus === 'draft') { $fStatusLabel = '草稿'; $fStatusBadge = ' style="color:#f59e0b"'; }
-            elseif ($fStatus === 'scheduled') { $fStatusLabel = '定时'; $fStatusBadge = ' style="color:#3b82f6"'; }
+            $fStatusClass = '';
+            if ($fStatus === 'draft') { $fStatusLabel = '草稿'; $fStatusClass = ' ops-status-draft'; }
+            elseif ($fStatus === 'scheduled') { $fStatusLabel = '定时'; $fStatusClass = ' ops-status-scheduled'; }
             ?>
             <tr>
-                <td style="font-weight:500"><?= htmlspecialchars($f['displayName']) ?><?php if ($fStatus !== 'published'): ?> <span class="status-badge"<?= $fStatusBadge ?>><?= $fStatusLabel ?></span><?php endif; ?></td>
+                <td style="font-weight:500"><?= htmlspecialchars($f['displayName']) ?><?php if ($fStatus !== 'published'): ?> <span class="status-badge<?= $fStatusClass ?>"><?= $fStatusLabel ?></span><?php endif; ?></td>
                 <td><?= $fStatusLabel ?></td>
                 <td>
                     <button class="btn-link pin-btn <?= $f['pinned'] ? 'pinned' : '' ?>" data-name="<?= htmlspecialchars($f['name']) ?>" data-pinned="<?= $f['pinned'] ? '1' : '0' ?>"><?= $f['pinned'] ? '已置顶' : '置顶' ?></button>
@@ -819,14 +653,190 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
         </div>
         <?php endif; ?>
     </div>
+
+    <div class="card ops-upload-card">
+        <div class="card-title">
+            <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <?= t('admin.508') ?>
+        </div>
+        <form method="post" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+            <div class="method-tabs" id="methodTabs" role="tablist" aria-label="<?= t('admin.508') ?>">
+                <button type="button" class="method-tab active" data-method="file" role="tab" id="methodTabFile" aria-selected="true" aria-controls="methodPanelFile" tabindex="0"><?= t('editor.004') ?></button>
+                <button type="button" class="method-tab" data-method="url" role="tab" id="methodTabUrl" aria-selected="false" aria-controls="methodPanelUrl" tabindex="-1"><?= t('editor.005') ?></button>
+                <button type="button" class="method-tab" data-method="paste" role="tab" id="methodTabPaste" aria-selected="false" aria-controls="methodPanelPaste" tabindex="-1"><?= t('editor.006') ?></button>
+                <button type="button" class="method-tab" data-method="rich" role="tab" id="methodTabRich" aria-selected="false" aria-controls="methodPanelRich" tabindex="-1"><?= t('editor.007') ?></button>
+            </div>
+            <div class="method-panel active" data-panel="file" id="methodPanelFile" role="tabpanel" aria-labelledby="methodTabFile" tabindex="0">
+                <div class="form-group">
+                    <div class="upload-zone" id="uploadZone">
+                        <div class="upload-zone-icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+                        <div class="upload-zone-text"><?= t('editor.008') ?></div>
+                        <div class="upload-zone-hint"><?= t('editor.009') ?></div>
+                        <input type="file" name="markdown_file" accept=".md,.txt,.markdown,.zip" id="fileInput" class="upload-zone-input" aria-label="<?= t('editor.008') ?>">
+                    </div>
+                    <div class="file-info" id="fileInfo" style="display:none">
+                        <span class="file-info-name" id="fileInfoName"></span>
+                        <button type="button" class="file-info-remove" id="fileRemoveBtn">&times;</button>
+                    </div>
+                    <!-- v6.3.2：选中 .md/.txt 后可先在本地渲染预览，确认无误再提交 -->
+                    <div class="md-preview-bar">
+                        <button type="button" class="btn btn-sm btn-outline" id="filePreviewBtn" data-md-preview-file="fileInput" style="display:none"><?= t('editor.076') ?></button>
+                    </div>
+                </div>
+            </div>
+            <div class="method-panel" data-panel="url" id="methodPanelUrl" role="tabpanel" aria-labelledby="methodTabUrl" tabindex="0" hidden aria-hidden="true">
+                <div class="form-group">
+                    <label class="form-label" for="urlInput"><?= t('editor.010') ?></label>
+                    <input id="urlInput" class="form-input" type="url" name="url" placeholder="https://example.com/doc.md">
+                </div>
+            </div>
+            <div class="method-panel" data-panel="paste" id="methodPanelPaste" role="tabpanel" aria-labelledby="methodTabPaste" tabindex="0" hidden aria-hidden="true">
+                <div class="form-group">
+                    <label class="form-label" for="contentArea"><?= t('editor.011') ?></label>
+                    <textarea class="form-input" name="content" id="contentArea" style="min-height:160px;font-family:monospace" placeholder="<?= t('editor.012') ?>"></textarea>
+                    <p class="form-hint" id="charCount"></p>
+                    <div class="md-preview-bar">
+                        <button type="button" class="btn btn-sm btn-outline" data-md-preview="contentArea" data-md-preview-title="<?= t('editor.076') ?>"><?= t('editor.076') ?></button>
+                        <span class="form-hint"><?= t('editor.082') ?></span>
+                    </div>
+                </div>
+            </div>
+            <div class="method-panel" data-panel="rich" id="methodPanelRich" role="tabpanel" aria-labelledby="methodTabRich" tabindex="0" hidden aria-hidden="true">
+                <div class="form-group">
+                    <p class="form-hint" style="margin-top:0"><?= t('editor.013') ?><strong><?= t('editor.014') ?></strong><?= t('editor.015') ?></p>
+                    <div class="upload-zone" id="richZipZone">
+                        <div class="upload-zone-icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+                        <div class="upload-zone-text"><?= t('editor.016') ?></div>
+                        <div class="upload-zone-hint"><?= t('editor.017') ?></div>
+                        <input type="file" id="richZipInput" accept=".zip" class="upload-zone-input" aria-label="<?= t('editor.016') ?>">
+                    </div>
+                    <div class="file-info" id="richZipInfo" style="display:none">
+                        <span class="file-info-name" id="richZipInfoName"></span>
+                        <button type="button" class="file-info-remove" id="richZipRemoveBtn">&times;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="richAuthor"><?= t('editor.018') ?></label>
+                        <input class="form-input" id="richAuthor" placeholder="<?= t('editor.019') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="richLicense"><?= t('editor.020') ?></label>
+                        <select class="form-select" id="richLicense">
+                            <option value="CC BY-NC-SA 4.0" selected>CC BY-NC-SA 4.0</option>
+                            <option value="CC BY 4.0">CC BY 4.0</option>
+                            <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
+                            <option value="CC BY-NC 4.0">CC BY-NC 4.0</option>
+                            <option value="CC BY-ND 4.0">CC BY-ND 4.0</option>
+                            <option value="CC BY-NC-ND 4.0">CC BY-NC-ND 4.0</option>
+                            <option value="CC0 1.0">CC0 1.0</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="richCategory"><?= t('editor.021') ?></label>
+                        <input class="form-input" id="richCategory" placeholder="<?= t('editor.022') ?>">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="richTags"><?= t('editor.023') ?></label>
+                        <input class="form-input" id="richTags" placeholder="PHP, Markdown">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="richExcerpt"><?= t('editor.024') ?></label>
+                    <textarea class="form-input" id="richExcerpt" style="min-height:56px" placeholder="<?= t('editor.025') ?>"></textarea>
+                </div>
+                <!-- v4.1.6：富媒体包发布方式——立即发布 / 存草稿 / 定时发布（默认立即发布，与编辑器一致） -->
+                <div class="form-group">
+                    <label class="form-label" for="richPublishStatus"><?= t('editor.026') ?></label>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                        <select class="form-select" id="richPublishStatus" data-ysm-change="publishStatus">
+                            <option value="published"><?= t('editor.027') ?></option>
+                            <option value="draft"><?= t('editor.028') ?></option>
+                            <option value="scheduled"><?= t('editor.029') ?></option>
+                        </select>
+                        <span class="form-hint"><?= t('editor.030') ?></span>
+                    </div>
+                </div>
+                <div class="form-group" id="richPublishAtRow" style="display:none">
+                    <label class="form-label" for="richPublishAt"><?= t('editor.031') ?></label>
+                    <input type="datetime-local" class="form-input" id="richPublishAt">
+                </div>
+                <div class="form-group" id="richProgressWrap" style="display:none">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85em;color:var(--text-muted);margin-bottom:6px"><span id="richProgressText"><?= t('editor.032') ?></span><span id="richProgressSize"></span></div>
+                    <div class="ops-progress-track"><div id="richProgressBar" class="ops-progress-bar"></div></div>
+                </div>
+                <button type="button" class="btn btn-primary" id="richSubmitBtn"><?= t('editor.033') ?></button>
+                <span class="form-hint" id="richStatusHint" style="margin-left:10px"></span>
+            </div>
+            <!-- v3.3.1-fix：纯文档（文件/链接/粘贴）通用字段区——富媒体 tab 激活时由 JS 隐藏，避免与富媒体自己的字段重复 -->
+            <div id="docCommonFields">
+            <div class="form-group">
+                <label class="form-label" for="uploadTitle"><?= t('editor.034') ?></label>
+                <input id="uploadTitle" class="form-input" name="title" placeholder="<?= t('editor.035') ?>">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label" for="uploadAuthor"><?= t('editor.018') ?></label>
+                    <input id="uploadAuthor" class="form-input" name="author" placeholder="<?= t('editor.019') ?>">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="uploadLicense"><?= t('editor.020') ?></label>
+                    <select id="uploadLicense" class="form-select" name="license">
+                        <option value="CC BY-NC-SA 4.0" selected>CC BY-NC-SA 4.0</option>
+                        <option value="CC BY 4.0">CC BY 4.0</option>
+                        <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
+                        <option value="CC BY-NC 4.0">CC BY-NC 4.0</option>
+                        <option value="CC BY-ND 4.0">CC BY-ND 4.0</option>
+                        <option value="CC BY-NC-ND 4.0">CC BY-NC-ND 4.0</option>
+                        <option value="CC0 1.0">CC0 1.0</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label" for="uploadCategory"><?= t('editor.021') ?></label>
+                    <input id="uploadCategory" class="form-input" name="category" placeholder="<?= t('editor.022') ?>">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="uploadTags"><?= t('editor.023') ?></label>
+                    <input id="uploadTags" class="form-input" name="tags" placeholder="PHP, Markdown">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="uploadExcerpt"><?= t('editor.024') ?></label>
+                <textarea id="uploadExcerpt" class="form-input" name="excerpt" style="min-height:56px" placeholder="<?= t('editor.025') ?>"></textarea>
+            </div>
+            <!-- v4.0.0：发布状态（立即发布 / 存草稿 / 定时发布） -->
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label" for="uploadPublishStatus"><?= t('editor.026') ?></label>
+                    <select id="uploadPublishStatus" class="form-select" name="publish_status" data-ysm-change="publishStatus">
+                        <option value="published" selected><?= t('editor.027') ?></option>
+                        <option value="draft"><?= t('editor.036') ?></option>
+                        <option value="scheduled"><?= t('editor.029') ?></option>
+                    </select>
+                </div>
+                <div class="form-group publish-at-row" style="display:none">
+                    <label class="form-label" for="uploadPublishAt"><?= t('editor.031') ?></label>
+                    <input id="uploadPublishAt" type="datetime-local" class="form-input" name="publish_at">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary"><?= t('editor.037') ?></button>
+            </div>
+        </form>
+    </div>
+
 </div>
 
 <!-- 删除确认弹窗 -->
-<div class="modal-overlay" id="deleteModal">
+<div class="modal-overlay" id="deleteModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
     <div class="modal-box" style="max-width:380px">
         <div class="modal-head">
-            <div class="modal-title"><?= t('editor.045') ?></div>
-            <button class="modal-close" data-ysm-click="closeModalById" data-ysm-args='["deleteModal"]'>&times;</button>
+            <div class="modal-title" id="deleteModalTitle"><?= t('editor.045') ?></div>
+            <button class="modal-close" data-ysm-click="closeModalById" data-ysm-args='["deleteModal"]' aria-label="<?= t('editor.047') ?>">&times;</button>
         </div>
         <div class="modal-body">
             <p id="deleteModalText" style="font-size:0.92em;color:var(--text-secondary);margin-bottom:18px"><?= t('editor.046') ?></p>
@@ -843,10 +853,10 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 </div>
 
 <!-- 编辑弹窗 -->
-<div class="modal-overlay" id="editModal">
+<div class="modal-overlay" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
     <div class="modal-box" style="max-width:720px;max-height:90vh;overflow-y:auto">
         <div class="modal-head">
-            <div class="modal-title"><?= t('editor.048') ?><span id="editFileName" style="font-weight:400;color:var(--text-muted);font-size:0.82em"></span></div>
+            <div class="modal-title" id="editModalTitle"><?= t('editor.048') ?><span id="editFileName" style="font-weight:400;color:var(--text-muted);font-size:0.82em"></span></div>
             <button class="modal-close" data-ysm-click="closeModalById" data-ysm-args='["editModal"]' aria-label="<?= t('editor.049') ?>">&times;</button>
         </div>
         <div class="modal-body">
@@ -854,7 +864,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="update_file" id="editUpdateFile" value="">
                 <div class="form-group">
-                    <label class="form-label"><?= t('editor.011') ?></label>
+                    <label class="form-label" for="editContent"><?= t('editor.011') ?></label>
                     <div class="editor-toolbar">
                         <button type="button" class="btn btn-sm btn-outline" id="btnInsertImage"><?= t('editor.050') ?></button>
                         <input type="file" id="imageUploadInput" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none">
@@ -875,16 +885,16 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?= t('editor.034') ?></label>
+                    <label class="form-label" for="editTitle"><?= t('editor.034') ?></label>
                     <input class="form-input" name="title" id="editTitle" placeholder="<?= t('editor.035') ?>">
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label"><?= t('editor.018') ?></label>
+                        <label class="form-label" for="editAuthor"><?= t('editor.018') ?></label>
                         <input class="form-input" name="author" id="editAuthor" placeholder="<?= t('editor.018') ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?= t('editor.020') ?></label>
+                        <label class="form-label" for="editLicense"><?= t('editor.020') ?></label>
                         <select class="form-select" name="license" id="editLicense">
                             <option value="CC BY-NC-SA 4.0">CC BY-NC-SA 4.0</option>
                             <option value="CC BY 4.0">CC BY 4.0</option>
@@ -898,22 +908,22 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label"><?= t('editor.021') ?></label>
+                        <label class="form-label" for="editCategory"><?= t('editor.021') ?></label>
                         <input class="form-input" name="category" id="editCategory" placeholder="<?= t('editor.021') ?>">
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?= t('editor.023') ?></label>
+                        <label class="form-label" for="editTags"><?= t('editor.023') ?></label>
                         <input class="form-input" name="tags" id="editTags" placeholder="<?= t('editor.053') ?>">
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?= t('editor.054') ?></label>
+                    <label class="form-label" for="editExcerpt"><?= t('editor.054') ?></label>
                     <textarea class="form-input" name="excerpt" id="editExcerpt" style="min-height:56px" placeholder="<?= t('editor.025') ?>"></textarea>
                 </div>
                 <!-- v4.0.0：编辑时发布状态（立即发布 / 存草稿 / 定时发布） -->
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label"><?= t('editor.026') ?></label>
+                        <label class="form-label" for="editPublishStatus"><?= t('editor.026') ?></label>
                         <select class="form-select" name="publish_status" id="editPublishStatus" data-ysm-change="publishStatus">
                             <option value="published"><?= t('editor.027') ?></option>
                             <option value="draft"><?= t('editor.036') ?></option>
@@ -921,7 +931,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                         </select>
                     </div>
                     <div class="form-group edit-publish-at-row" style="display:none">
-                        <label class="form-label"><?= t('editor.031') ?></label>
+                        <label class="form-label" for="editPublishAt"><?= t('editor.031') ?></label>
                         <input type="datetime-local" class="form-input" name="publish_at" id="editPublishAt">
                     </div>
                 </div>
@@ -947,6 +957,30 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 <?php if (is_file(__DIR__ . '/lib/ai/views/drawer.php')) include __DIR__ . '/lib/ai/views/drawer.php'; ?>
 
 <script nonce="<?= ysmCspNonceValue() ?>">
+// 切片4：移动侧栏壳（与作者/站长一致；只在本页 nonce 脚本内）
+function toggleSidebar() {
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb) return;
+    var open = !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    if (ov) ov.classList.toggle('active', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && btn && window.matchMedia('(max-width: 768px)').matches && document.activeElement !== btn) btn.focus();
+}
+document.addEventListener('keydown', function(ev) {
+    if (ev.key !== 'Escape') return;
+    if (document.querySelector('.modal-overlay.active')) return;
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !sb.classList.contains('open')) return;
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    sb.classList.remove('open');
+    if (ov) ov.classList.remove('active');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
 // v6.3.20：弹窗统一挂到 body —— 避免被编辑器左右栏的层叠上下文/包含块限制，
 //           导致遮罩只盖住一部分、右侧内容仍高亮。
 (function () {
@@ -954,26 +988,84 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
         if (m.parentNode !== document.body) document.body.appendChild(m);
     });
 })();
-function closeModalById(id) { document.getElementById(id).classList.remove('active'); }
+var scModalState = null;
+function scModalFocusable(box) {
+    if (!box) return [];
+    return Array.prototype.filter.call(box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'), function(el) {
+        return !el.hidden && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
+    });
+}
+function scOpenModal(modal, initialFocus) {
+    if (!modal) return;
+    scModalState = { modal: modal, trigger: document.activeElement };
+    modal.classList.add('active');
+    var box = modal.querySelector('.modal-box');
+    var target = initialFocus || scModalFocusable(box)[0];
+    if (target) setTimeout(function() { try { target.focus(); } catch (e) {} }, 0);
+}
+function closeModalById(id) {
+    var m = document.getElementById(id);
+    if (!m) return;
+    m.classList.remove('active');
+    if (scModalState && scModalState.modal === m) {
+        var t = scModalState.trigger;
+        scModalState = null;
+        if (t && document.contains(t) && typeof t.focus === 'function') {
+            try { t.focus(); } catch (e) {}
+        }
+    }
+}
 document.querySelectorAll('.modal-overlay').forEach(function(m) {
-    m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('active'); });
+    m.addEventListener('click', function(e) { if (e.target === m) closeModalById(m.id); });
 });
-
+// 焦点陷阱：捕获阶段先于侧栏 Esc；弹窗打开时 Tab/Shift+Tab 不逃逸。
+document.addEventListener('keydown', function(ev) {
+    var modal = document.querySelector('.modal-overlay.active');
+    if (!modal) return;
+    if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        closeModalById(modal.id);
+        return;
+    }
+    if (ev.key !== 'Tab') return;
+    var box = modal.querySelector('.modal-box');
+    var items = scModalFocusable(box);
+    if (!items.length) { ev.preventDefault(); return; }
+    var first = items[0], last = items[items.length - 1], active = document.activeElement;
+    if (!box.contains(active)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); return; }
+    if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+}, true);
 function openDeleteConfirmModal(fn, dn) {
+    var dm = document.getElementById('deleteModal');
     document.getElementById('deleteModalText').textContent = TK('editor.058').replace('{name}', dn);
     document.getElementById('deleteConfirmFile').value = fn;
-    document.getElementById('deleteModal').classList.add('active');
+    scOpenModal(dm, dm.querySelector('.modal-actions .btn-outline'));
 }
 
 // 方法切换（v3.3.1-fix：富媒体 tab 激活时隐藏纯文档通用字段区，避免字段重复）
 document.querySelectorAll('.method-tab').forEach(function(b) {
     b.addEventListener('click', function() {
-        document.querySelectorAll('.method-tab').forEach(function(x) { x.classList.remove('active'); });
-        document.querySelectorAll('.method-panel').forEach(function(x) { x.classList.remove('active'); });
-        b.classList.add('active');
-        document.querySelector('.method-panel[data-panel="' + b.dataset.method + '"]').classList.add('active');
+        document.querySelectorAll('.method-tab').forEach(function(x) {
+            x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); x.setAttribute('tabindex', '-1');
+        });
+        document.querySelectorAll('.method-panel').forEach(function(x) {
+            x.classList.remove('active'); x.hidden = true; x.setAttribute('aria-hidden', 'true');
+        });
+        b.classList.add('active'); b.setAttribute('aria-selected', 'true'); b.setAttribute('tabindex', '0');
+        var panel = document.querySelector('.method-panel[data-panel="' + b.dataset.method + '"]');
+        panel.classList.add('active'); panel.hidden = false; panel.setAttribute('aria-hidden', 'false');
         var common = document.getElementById('docCommonFields');
         if (common) common.style.display = (b.dataset.method === 'rich') ? 'none' : '';
+    });
+    b.addEventListener('keydown', function(ev) {
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' && ev.key !== 'Home' && ev.key !== 'End') return;
+        var tabs = Array.prototype.slice.call(document.querySelectorAll('.method-tab')), i = tabs.indexOf(b), n = tabs.length, t = i;
+        if (ev.key === 'ArrowRight') t = (i + 1) % n;
+        else if (ev.key === 'ArrowLeft') t = (i - 1 + n) % n;
+        else if (ev.key === 'Home') t = 0; else t = n - 1;
+        ev.preventDefault(); tabs[t].focus(); tabs[t].click();
     });
 });
 
@@ -1100,7 +1192,8 @@ function openArticleEditor(fn) {
     document.getElementById('imageUploadHint').textContent = '';
     var annChk = document.getElementById('editAsAnnounce');
     if (annChk) annChk.checked = false;
-    document.getElementById('editModal').classList.add('active');
+    var em = document.getElementById('editModal');
+    scOpenModal(em, em.querySelector('.modal-close'));
     fetch('sc.php?action=get_content&file=' + encodeURIComponent(fn))
         .then(function(r) { return r.json(); })
         .then(function(d) {

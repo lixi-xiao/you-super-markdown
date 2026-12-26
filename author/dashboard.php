@@ -175,7 +175,7 @@ if (is_dir($articlesDir)) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?= ysmLocale() ?>" data-admin="author">
+<html lang="<?= ysmLocale() ?>" data-admin="author" data-ui="ops">
 <head>
 <script nonce="<?= ysmCspNonceValue() ?>" src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>"></script>
 
@@ -183,6 +183,7 @@ if (is_dir($articlesDir)) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.605') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
+<link rel="stylesheet" href="../css/admin-ops.css?v=<?= @filemtime(__DIR__ . '/../css/admin-ops.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
 <script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
@@ -193,7 +194,7 @@ if (is_dir($articlesDir)) {
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('author.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('author.001') ?>" aria-controls="sidebar" aria-expanded="false">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('author.002') ?></div>
@@ -268,10 +269,13 @@ if (is_dir($articlesDir)) {
             <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             <?= t('admin.599', ['n' => count($myArticles)]) ?>
         </div>
+        <?php if (!empty($myArticles)): ?>
         <a href="/sc.php" class="btn btn-primary" style="margin-bottom:16px"><?= t('author.006') ?></a>
+        <?php endif; ?>
         <?php if (empty($myArticles)): ?>
         <div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <a href="/sc.php" class="btn btn-primary"><?= t('author.006') ?></a>
             <p><?= t('author.007') ?></p>
         </div>
         <?php else: ?>
@@ -411,9 +415,27 @@ if (is_dir($articlesDir)) {
 
 <script nonce="<?= ysmCspNonceValue() ?>">
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
-    document.getElementById('sidebarOverlay').classList.toggle('active');
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb) return;
+    var open = !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    if (ov) ov.classList.toggle('active', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && btn && window.matchMedia('(max-width: 768px)').matches && document.activeElement !== btn) btn.focus();
 }
+document.addEventListener('keydown', function(ev) {
+    if (ev.key !== 'Escape') return;
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !sb.classList.contains('open')) return;
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    sb.classList.remove('open');
+    if (ov) ov.classList.remove('active');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
 // 登出走 POST + CSRF
 function bindLogoutSubmit(e) {
     e.preventDefault();

@@ -160,6 +160,26 @@ ttest('CSP：入口页所有 script 带 nonce、无内联事件属性、无 java
     tt(strpos($mm[1], "'nonce-") !== false && strpos($mm[1], 'strict-dynamic') !== false, 'nonce+strict-dynamic present');
     tt(strpos($mm[1], "unsafe-inline") === false, 'script-src must not include unsafe-inline');
 });
+ttest('CSP：入口页 script 标签不得重复 nonce 属性（beta 写作者后台回归）', function () {
+    $root = dirname(__DIR__, 2);
+    $files = ['index.php','sc.php','404.php','user.php','verify-author.php','verify-confirm.php','admin/entry.php','admin/dashboard.php','station/dashboard.php','author/dashboard.php'];
+    foreach ($files as $f) {
+        foreach (file($root . '/' . $f, FILE_IGNORE_NEW_LINES) ?: [] as $i => $line) {
+            if (strpos($line, '<script') !== false && substr_count($line, 'nonce=') > 1) tt(false, "$f:" . ($i + 1) . " duplicate nonce attribute");
+        }
+    }
+});
+ttest('CSP：公共分页器无内联 onchange/onkeydown，change/Enter/按钮均走受控 pgGo', function () {
+    $_SERVER['SCRIPT_NAME'] = '/admin/dashboard.php';
+    $html = renderPager(['page' => 2, 'pages' => 5, 'per_page' => 10, 'total' => 50], 'page', ['tab' => 'security'], 'per_page', 'dashboard.php');
+    tt(strpos($html, 'onchange=') === false && strpos($html, 'onkeydown=') === false, 'pagination still contains inline event handler');
+    tt(strpos($html, 'data-ysm-change="pgGo"') !== false, 'input missing data-ysm-change pgGo');
+    tt(strpos($html, 'data-ysm-enter="pgGo"') !== false, 'input missing data-ysm-enter pgGo');
+    tt(strpos($html, 'data-ysm-click="pgGo"') !== false, 'jump button missing data-ysm-click pgGo');
+    $js = file_get_contents(dirname(__DIR__, 2) . '/js/ysm-actions.js');
+    tt(strpos($js, 'document.addEventListener("keydown"') !== false, 'ysm-actions missing keydown/Enter listener');
+    tt(strpos($js, 'el.tagName === "INPUT"') !== false, 'pgGo must accept input as well as button');
+});
 ttest('静态：sc.php 缺 env 校验的问题已补、超管 API 统一守卫、上传接口 requireSessionEnv', function () {
     $root = dirname(__DIR__, 2);
     $sc = file_get_contents($root . '/sc.php');

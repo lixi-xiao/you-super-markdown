@@ -3632,8 +3632,7 @@ function renderPager(array $p, string $pageParam, array $extra = [], string $per
     if ($showNav) {
         $html .= '<div class="pagination-jump"><span class="page-info">' . t('admin.624', ['a' => $page, 'b' => $pages]) . '</span>'
                . '<input type="number" class="page-jump" min="1" max="' . $pages . '" placeholder="' . t('admin.625') . '" data-pg-url="' . $enc($pgTpl) . '" '
-               . 'onchange="if(this.value&&this.dataset.pgUrl)location.href=this.dataset.pgUrl.replace(\'__PG__\',this.value)" '
-               . 'onkeydown="if(event.key===\'Enter\')this.onchange()">'
+               . 'data-ysm-change="pgGo" data-ysm-enter="pgGo">'
                . '<button type="button" class="page-btn" data-ysm-click="pgGo">' . t('admin.626') . '</button></div>';
     }
     return $html . '</nav>';

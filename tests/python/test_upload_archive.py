@@ -95,6 +95,7 @@ class UploadArchiveTests(unittest.TestCase):
             "symlink": [("link", "version.json", "symlink")],
             "dangerous": [("bad;name.txt", "x", "file")],
             "control": [("bad\tname.txt", "x", "file")],
+            "newline": [("bad\nname.txt", "x", "file")],
             "backslash": [("bad\\name.txt", "x", "file")],
         }
         for label, entries in bad.items():
@@ -110,6 +111,8 @@ class UploadArchiveTests(unittest.TestCase):
             "hardlink": [("hard", "version.json", "hardlink")],
             "dangerous": [("bad$name.txt", "x", "file")],
             "control": [("bad\x01name.txt", "x", "file")],
+            "newline": [("bad\nname.txt", "x", "file")],
+            "newline_traversal": [("ok\n../evil", "x", "file")],
             "backslash": [("bad\\name.txt", "x", "file")],
         }
         for label, entries in bad.items():

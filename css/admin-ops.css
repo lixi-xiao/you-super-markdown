@@ -21,6 +21,8 @@ html[data-ui="ops"] {
     --ops-ok: #46C58C;
     --ops-warn: #E6B450;
     --ops-danger: #FF5D6C;
+    --ops-danger-link: #FF7A84;
+    --ops-danger-link-hover: #FF9AA2;
     --ops-info: #7FA7FF;
     --ops-sidebar: 224px;
     --ops-font: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -479,7 +481,17 @@ html[data-ui="ops"] .btn-link {
 }
 
 html[data-ui="ops"] .btn-link:hover {
-    color: #F5BD69 !important;
+    color: var(--accent-hover) !important;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+html[data-ui="ops"] .btn-link.danger {
+    color: var(--ops-danger-link) !important;
+}
+
+html[data-ui="ops"] .btn-link.danger:hover {
+    color: var(--ops-danger-link-hover) !important;
     text-decoration: underline;
     text-underline-offset: 3px;
 }
@@ -622,6 +634,7 @@ html[data-ui="ops"] th {
     font-weight: 600;
     letter-spacing: 0.07em;
     text-transform: uppercase;
+    white-space: nowrap;
 }
 
 html[data-ui="ops"] td {
@@ -1312,4 +1325,11 @@ html[data-ui="ops"] .modal-foot {
     justify-content: flex-end;
     gap: 10px;
     padding: 12px 20px;
+}
+
+@media (max-width: 768px) {
+    /* 站长 4+ 列表格：表头不拆字，单元格只在自己的 .table-wrap 内横向滚动；页面本身不溢出。 */
+    html[data-ui="ops"][data-admin="station"] .table-wrap > table:has(th:nth-child(4)) {
+        min-width: 560px;
+    }
 }

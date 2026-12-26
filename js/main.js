@@ -84,50 +84,48 @@
             e.classList.add("bg-blur");
             e.style.setProperty("--bg-blur-level", s + "px");
         }
-        // v4.6.2：背景图预加载——加载成功才启用背景（bg-active），失败则不加并输出控制台警告，
-        //          避免「背景图 404/加载失败却仍加模糊类」导致视觉无变化且无任何提示
-        // v4.7.2：对比色自适应——canvas 读取背景图平均亮度（同源上传图可读；跨域 API 图无 CORS 读失败降级不设属性）
-                function computeBgLuma(e, t) {
-            var n = new Image;
-            n.crossOrigin = "anonymous";
-            n.onload = function() {
-                try {
-                    var e = Math.max(1, Math.min(n.naturalWidth || 100, 64));
-                    var i = Math.max(1, Math.min(n.naturalHeight || 100, 64));
-                    var a = document.createElement("canvas");
-                    a.width = e;
-                    a.height = i;
-                    var s = a.getContext("2d");
-                    s.drawImage(n, 0, 0, e, i);
-                    var o = s.getImageData(0, 0, e, i).data;
-                    var c = 0, r = 0;
-                    for (var l = 0; l < o.length; l += 4) {
-                        c += .299 * o[l] + .587 * o[l + 1] + .114 * o[l + 2];
-                        r++;
-                    }
-                    t(r > 0 ? c / r : -1);
-                } catch (e) {
-                    t(-1);
+        // v6.5.1：背景图不再阻塞首屏——等 load 后空闲时再启动；API/跨域只用一个 Image，
+        // 成功后用 currentSrc（重定向后的最终图 URL）写 --bg-url 复用缓存，不再重复预加载/二次 canvas 拉取。
+        function isSameOriginBg(t) {
+            try {
+                var u = new URL(t, location.href);
+                return u.origin === location.origin;
+            } catch (err) { return /^(data|blob):/i.test(t); }
+        }
+        function computeBgLuma(img, cb) {
+            try {
+                var e = Math.max(1, Math.min(img.naturalWidth || 100, 64));
+                var i = Math.max(1, Math.min(img.naturalHeight || 100, 64));
+                var a = document.createElement("canvas");
+                a.width = e;
+                a.height = i;
+                var s = a.getContext("2d");
+                s.drawImage(img, 0, 0, e, i);
+                var o = s.getImageData(0, 0, e, i).data;
+                var c = 0, r = 0;
+                for (var l = 0; l < o.length; l += 4) {
+                    c += .299 * o[l] + .587 * o[l + 1] + .114 * o[l + 2];
+                    r++;
                 }
-            };
-            n.onerror = function() {
-                t(-1);
-            };
-            n.src = e;
+                cb(r > 0 ? c / r : -1);
+            } catch (err) { cb(-1); }
         }
         function applyBgImage(t) {
             var mySeq = ++bgSeq;
-            var n = new Image;
-            n.onload = function() {
+            var img = new Image;
+            img.fetchPriority = "low";
+            img.decoding = "async";
+            img.onload = function() {
                 if (mySeq !== bgSeq) return;
                 e.classList.add("bg-active");
-                e.style.setProperty("--bg-url", "url(" + t + ")");
+                var finalUrl = img.currentSrc || img.src || t;
+                e.style.setProperty("--bg-url", "url(" + finalUrl + ")");
                 // v5.4.3：每次应用先复位对比色属性，确认亮度后再设——避免旧值残留。
                 e.removeAttribute("data-text-contrast");
-                // 背景暗（≤140）→ data-text-contrast=light 整页暗色白字；背景亮 → dark 黑色系；读取失败降级不设属性（保持浅色强制黑）
-                computeBgLuma(t, function(t) {
+                // v6.5.1：跨域 API 图不再 crossOrigin 再拉一次；保持原本 CORS 失败时「不设对比属性」的降级。
+                if (!isSameOriginBg(finalUrl)) return;
+                computeBgLuma(img, function(t) {
                     if (mySeq !== bgSeq) return;
-                    // v5.4.3：手动选过主题时，对比色自适应让位于用户选择（不覆盖）
                     if (t < 0 || ysmThemeIsManual()) {
                         e.removeAttribute("data-text-contrast");
                         return;
@@ -135,21 +133,31 @@
                     e.setAttribute("data-text-contrast", t <= 140 ? "light" : "dark");
                 });
             };
-            n.onerror = function() {
+            img.onerror = function() {
                 console.warn("[applyBg] 背景图加载失败（已停用背景显示）:", t);
             };
-            n.src = t;
+            img.src = t;
         }
-        if (t === "image" && n) {
-            // v3.3.3：背景图相对路径补前导斜杠——CSS 变量里相对路径按 CSS 文件(css/)解析，
-            // 导致 /css/data/bg/.. 404；统一转成根相对路径 /data/bg/..
-            var c = n.indexOf("/") === 0 || /^https?:/i.test(n) ? n : "/" + n;
-            applyBgImage(c);
-        } else if (t === "api" && i) {
-            var r = i.indexOf("/") === 0 || /^https?:/i.test(i) ? i : "/" + i;
-            applyBgImage(r);
+        function startBg() {
+            if (t === "image" && n) {
+                var c = n.indexOf("/") === 0 || /^https?:/i.test(n) ? n : "/" + n;
+                applyBgImage(c);
+            } else if (t === "api" && i) {
+                var r = i.indexOf("/") === 0 || /^https?:/i.test(i) ? i : "/" + i;
+                applyBgImage(r);
+            }
+            if (window.console && console.info) console.info("[applyBg] type=" + t + " blur=" + s + "px cardOpacity=" + o + "%");
         }
-        if (window.console && console.info) console.info("[applyBg] type=" + t + " blur=" + s + "px cardOpacity=" + o + "%");
+        if (t === "image" || t === "api") {
+            var runBg = function() {
+                if (window.requestIdleCallback) window.requestIdleCallback(startBg, { timeout: 1500 });
+                else setTimeout(startBg, 120);
+            };
+            if (document.readyState === "complete") setTimeout(runBg, 250);
+            else window.addEventListener("load", function() { setTimeout(runBg, 80); }, { once: true });
+        } else if (window.console && console.info) {
+            console.info("[applyBg] type=" + t + " blur=" + s + "px cardOpacity=" + o + "%");
+        }
     })();
     // v4.2.2：mermaid 按需加载——mermaid.min.js 达 3.3MB，页面默认不再放 <head> 阻塞首屏；
     // 仅当公告/文章正文出现 ```mermaid 代码块时才动态注入，加载完成后渲染。

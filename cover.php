@@ -12,6 +12,7 @@
 // 安全：不接收外部 URL（只读固定源 FIXED_IMG_API），
 //       复用 fetchHttpContent 的 SSRF 加固（内网拒绝 + 单次解析 pin IP + TLS 域名校验），无新攻击通道。
 require_once __DIR__ . '/utils.php';
+require_once __DIR__ . '/cover-pool.php';
 runRequestSecurityCheck();
 set_time_limit(0);
 ignore_user_abort(true);
@@ -19,16 +20,7 @@ ignore_user_abort(true);
 // v4.2.1：抓取源默认固定为代码常量 FIXED_IMG_API（任何更新后默认不变）
 // v4.2.4：站长/超管后台可自定义封面图源（card_cover_api）——用户自定义则优先用自定义源，
 //         同样走本池化缓存策略（增量构建 + 节流 + SSRF 加固），留空回退 FIXED_IMG_API。
-$_coverCfg = loadSiteConfig();
-$apiUrl = trim((string)($_coverCfg['card_cover_api'] ?? ''));
-if ($apiUrl === '' || !preg_match('#^https?://#i', $apiUrl)) $apiUrl = FIXED_IMG_API;
-// 白名单校验：仅允许 http(s) 且非内网（复用 fetchHttpContent 的 SSRF 判定，抓取时再实际拦截）
-if (preg_match('#^https?://#i', $apiUrl)) {
-    $_parts = @parse_url($apiUrl);
-    if (!$_parts || empty($_parts['host']) || isPrivateHost(strtolower(trim($_parts['host'], '[]')))) {
-        $apiUrl = FIXED_IMG_API;
-    }
-}
+$apiUrl = coverPoolResolveApiUrl();
 
 $poolDir  = __DIR__ . '/data/cache/covers';
 // v4.8.3：池大小自动扩张——根据文章数动态计算，最少 24 张，确保每篇文章都有独立封面
@@ -59,69 +51,6 @@ if (is_dir($poolDir) && is_writable($poolDir)) {
     if (!is_dir($poolDir) || !is_writable($poolDir)) @touch($errMark);
 }
 
-function coverPoolRead($m) {
-    return is_file($m) ? (json_decode(@file_get_contents($m), true) ?: []) : [];
-}
-function coverPoolWrite($m, $st) {
-    file_put_contents($m, json_encode($st), LOCK_EX);
-}
-
-// 后台补 1 张（增量/轮换），单张抓取 → 去重 → 缩略 → 原子落盘
-function coverPoolGrowOne($apiUrl, $poolDir, $poolN, $thumbW) {
-    $m = $poolDir . '/manifest.json';
-    $st = coverPoolRead($m);
-    $count = (int)($st['count'] ?? 0);
-    $next = (int)($st['next_slot'] ?? 0);
-    $hashes = isset($st['hashes']) && is_array($st['hashes']) ? $st['hashes'] : [];
-    $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
-    $raw = fetchHttpContent($apiUrl, $ua);   // SSRF 加固复用；桌面 UA → 16:9 横屏
-    if ($raw === false || $raw === '') return;   // 网络失败：跳过，下次请求再试
-    $bytes = $raw;
-    unset($raw);
-    $tmp = $poolDir . '/.tmp.jpg';
-    $hasGd = function_exists('imagecreatefromstring');
-    if ($hasGd) {
-        $img = @imagecreatefromstring($bytes);
-        unset($bytes);
-        if (!$img) return;
-        $w = imagesx($img);
-        $h = imagesy($img);
-        if ($h > $w) { imagedestroy($img); return; }   // 竖屏丢弃
-        $tw = min($thumbW, $w);
-        $th = (int)round($h * $tw / $w);
-        $dst = imagecreatetruecolor($tw, $th);
-        imagecopyresampled($dst, $img, 0, 0, 0, 0, $tw, $th, $w, $h);
-        imagedestroy($img);
-        imagejpeg($dst, $tmp, 82);
-        imagedestroy($dst);
-        unset($dst);
-    } else {
-        file_put_contents($tmp, $bytes, LOCK_EX);   // 无 GD 降级：原图直存（仍横屏）
-        unset($bytes);
-    }
-    $hash = md5_file($tmp);
-    if (in_array($hash, $hashes, true)) { @unlink($tmp); return; }   // 去重
-    if ($count < $poolN) {
-        // 初始填充：追加到 cover_<count>
-        $slot = $count;
-        rename($tmp, $poolDir . '/cover_' . $slot . '.jpg');
-        $count++;
-        $hashes[] = $hash;
-        $st['count'] = $count;
-        $st['hashes'] = $hashes;
-    } else {
-        // 轮换刷新：替换 next_slot 槽位（全程服务旧图）
-        $slot = $next;
-        rename($tmp, $poolDir . '/cover_' . $slot . '.jpg');
-        $hashes[$slot] = $hash;
-        $next = ($next + 1) % $poolN;
-        $st['next_slot'] = $next;
-        $st['hashes'] = $hashes;
-        if ($next === 0) $st['refreshed_at'] = time();   // 整轮换完，标记刷新完成
-    }
-    coverPoolWrite($m, $st);
-}
-
 // 读取状态
 $st = coverPoolRead($manifest);
 $count = (int)($st['count'] ?? 0);
@@ -148,12 +77,14 @@ if ($count >= 1) {
 }
 if (!$served) http_response_code(404);
 
-// 服务完成后，后台补 1 张（未满 / 过期轮换 / 池空冷启动均触发，节流 ≥ throttle 秒）
+// 服务完成后，只 spawn 脱离 FPM 的 CLI worker；本请求绝不抓取上游、绝不等待补图。
 $need = ($count < $poolN) || $stale;
 $recent = is_file($flagFile) && (time() - filemtime($flagFile)) < $throttle;
-if ($need && !$recent) {
+$backoffFile = $poolDir . '/.backoff';
+$backedOff = is_file($backoffFile) && (int)trim((string)@file_get_contents($backoffFile)) > time();
+if ($need && !$recent && !$backedOff) {
     @touch($flagFile);
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-    coverPoolGrowOne($apiUrl, $poolDir, $poolN, $thumbW);   // 后台单张补图
+    coverPoolSpawnWorker(__DIR__);   // 真后台单飞由 cover-worker.php 的 flock 保证；spawn 失败直接跳过
 }
 exit;

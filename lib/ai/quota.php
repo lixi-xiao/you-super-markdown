@@ -23,21 +23,22 @@ function aiRateHitUid($uid) {
 function aiInflightAcquire($uid, $lease = 120) {
     if ($uid === '') return false;
     $now = time();
-    // 已占用且未过期 → 拒绝（严格并发）
-    $row = db_one('SELECT started FROM ai_inflight WHERE user_id = ?', [$uid]);
-    if ($row && (int)$row['started'] > $now - $lease) return false;
-    // 无占用或租约过期 → 原子占位（INSERT OR REPLACE 在并发下仍可能冲突，捕获唯一键异常视为并发失败）
+    $token = bin2hex(random_bytes(16));
+    // v6.4.9：单条条件 upsert 即原子 test-and-set——只有“无占用或旧租约已过期”才更新并返回受影响行；
+    // 两个并发请求最多一个拿到租约。返回租约 token（失败 false），释放时必须带同一 token。
     try {
-        db_exec('INSERT INTO ai_inflight (user_id, started) VALUES (?, ?) '
-            . 'ON CONFLICT(user_id) DO UPDATE SET started = excluded.started', [$uid, $now]);
-        return true;
-    } catch (Exception $e) {
+        $n = db_exec('INSERT INTO ai_inflight (user_id, started, lease_token) VALUES (?, ?, ?) '
+            . 'ON CONFLICT(user_id) DO UPDATE SET started = excluded.started, lease_token = excluded.lease_token '
+            . 'WHERE ai_inflight.started IS NULL OR ai_inflight.started <= ?', [$uid, $now, $token, $now - $lease]);
+        return $n === 1 ? $token : false;
+    } catch (Throwable $e) {
         return false;
     }
 }
-function aiInflightRelease($uid) {
-    if ($uid === '') return;
-    db_exec('DELETE FROM ai_inflight WHERE user_id = ?', [$uid]);
+function aiInflightRelease($uid, $token = '') {
+    if ($uid === '' || $token === '') return;
+    // v6.4.9：只释放自己持有的租约；旧请求/误请求不能删除已被接管的租约。
+    db_exec('DELETE FROM ai_inflight WHERE user_id = ? AND lease_token = ?', [$uid, $token]);
 }
 /** v6.0.0-beta：每日配额（写死常量；预留 config.ai_daily_quota 可配置，缺省回落常量） */
 define('AI_DAILY_QUOTA', 300);

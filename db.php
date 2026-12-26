@@ -327,6 +327,11 @@ function db_init_schema($pdo) {
         user_id TEXT PRIMARY KEY,
         started INTEGER
     )');
+    // v6.4.9-beta：租约 token（旧请求不能误释放新租约）——幂等加列，旧库平滑升级
+    $__aiInflightCols = array_column($pdo->query('PRAGMA table_info(ai_inflight)')->fetchAll(), 'name');
+    if (!in_array('lease_token', $__aiInflightCols, true)) {
+        try { $pdo->exec("ALTER TABLE ai_inflight ADD COLUMN lease_token TEXT DEFAULT ''"); } catch (Throwable $e) {}
+    }
     // v6.0.0-beta：AI 每日配额（自然日 + 账号）
     $pdo->exec('CREATE TABLE IF NOT EXISTS ai_daily (
         d TEXT,

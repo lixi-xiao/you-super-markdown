@@ -241,8 +241,9 @@ if ($action === 'ai_run' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         auditLog('ai_call', $provider . '/' . $model, '每日配额已用完，拒绝调用', 'failed');
         sendJson(['success' => false, 'error' => tn('ai.err_quota_exhausted')], 429);
     }
-    if (!aiInflightAcquire($uid)) sendJson(['success' => false, 'error' => tn('ai.err_busy')], 429);
-    register_shutdown_function(function () use ($uid) { aiInflightRelease($uid); });
+    $__aiLease = aiInflightAcquire($uid);
+    if (!$__aiLease) sendJson(['success' => false, 'error' => tn('ai.err_busy')], 429);
+    register_shutdown_function(function () use ($uid, $__aiLease) { aiInflightRelease($uid, $__aiLease); });
     if (aiRateBlockedUid($uid)) {
         auditLog('ai_call', $provider . '/' . $model, '账号维度调用过频，拒绝', 'failed');
         sendJson(['success' => false, 'error' => tn('ai.err_too_frequent')], 429);
@@ -304,6 +305,8 @@ if ($action === 'ai_run' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         // v6.2.0-beta：熔断打开期间不做流式外呼（半开探测走这里：冷却结束后的首次调用即探测）
         if (aiBreakerOpen($provider)) return [false, 503, 'breaker'];
         $ch = curl_init($url);
+        // v6.4.9：流式外呼同样只走白名单 host + 固定公网 IP 直连，禁重定向（此前 SSE 路径完全没做 host 校验）。
+        if (!aiApplyCurlPin($ch, $url)) { curl_close($ch); return [false, 403, 'blocked']; }
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode($reqPayload, JSON_UNESCAPED_UNICODE),
@@ -415,8 +418,9 @@ if ($action === 'ai_translate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $uid = $actor['id'];
     if (aiDailyQuotaExceeded($uid)) sendJson(['success' => false, 'error' => tn('ai.err_quota_exhausted')], 429);
-    if (!aiInflightAcquire($uid)) sendJson(['success' => false, 'error' => tn('ai.err_busy')], 429);
-    register_shutdown_function(function () use ($uid) { aiInflightRelease($uid); });
+    $__aiLease = aiInflightAcquire($uid);
+    if (!$__aiLease) sendJson(['success' => false, 'error' => tn('ai.err_busy')], 429);
+    register_shutdown_function(function () use ($uid, $__aiLease) { aiInflightRelease($uid, $__aiLease); });
     if (aiRateBlockedUid($uid)) {
         auditLog('ai_translate', $slug, '账号维度调用过频，拒绝', 'failed');
         sendJson(['success' => false, 'error' => tn('ai.err_too_frequent')], 429);

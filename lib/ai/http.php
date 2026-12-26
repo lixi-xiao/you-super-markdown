@@ -6,6 +6,40 @@
 
 /** 将服务商响应/错误映射为可读原因（脱敏：只返回固定可读文案 + HTTP 码/错误类别，
  *  绝不回传上游原始响应体片段；$raw 形参仅为保持调用签名不变）。 */
+// ===== v6.4.9-beta：DNS 固定 / host 白名单（JSON 与 SSE 共用） =====
+/** 只允许调用内置白名单服务商的 host（base_url 硬编码，前端不可自定义）。 */
+function aiHostWhitelisted($host) {
+    static $hosts = null;
+    if ($hosts === null) {
+        $hosts = [];
+        foreach (aiBuiltinProviders() as $p) {
+            $h = strtolower((string)parse_url($p['base_url'] ?? '', PHP_URL_HOST));
+            if ($h !== '') $hosts[$h] = true;
+        }
+    }
+    return isset($hosts[strtolower((string)$host)]);
+}
+/** 解析一次并返回固定公网 IP 的 curl 目标；不满足（非 https/白名单外/解析到内网）返回 null。 */
+function aiPinnedTarget($url) {
+    $parts = parse_url((string)$url);
+    if (!is_array($parts)) return null;
+    $scheme = strtolower((string)($parts['scheme'] ?? ''));
+    $host = strtolower((string)($parts['host'] ?? ''));
+    if ($scheme !== 'https' || $host === '' || !aiHostWhitelisted($host)) return null;
+    $ip = resolvePublicIp($host);
+    if ($ip === null) return null;
+    $port = (int)($parts['port'] ?? 443);
+    $ipForResolve = (strpos($ip, ':') !== false) ? '[' . $ip . ']' : $ip;
+    return ['host' => $host, 'port' => $port, 'ip' => $ip, 'resolve' => $host . ':' . $port . ':' . $ipForResolve];
+}
+function aiApplyCurlPin($ch, $url) {
+    $pin = aiPinnedTarget($url);
+    if (!$pin) return false;
+    curl_setopt($ch, CURLOPT_RESOLVE, [$pin['resolve']]);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    return true;
+}
+
 function aiReadableError($httpCode, $curlErr = '', $raw = '') {
     if ($curlErr !== '') {
         if (stripos($curlErr, 'timed out') !== false || stripos($curlErr, 'timeout') !== false) return tn('ai.err_conn_timeout');
@@ -108,7 +142,8 @@ function aiHttpProvider($provider, $url, $apiKey, $payload, $timeout = 60, $igno
 function aiHttpJson($url, $apiKey, $payload, $timeout = 60) {
     $parts = parse_url($url);
     $host = strtolower($parts['host'] ?? '');
-    if ($host === '' || isPrivateHost($host)) {
+    // v6.4.9：白名单 host + 解析一次固定公网 IP（CURLOPT_RESOLVE），curl 不再二次解析；禁止重定向。
+    if ($host === '' || !aiHostWhitelisted($host) || isPrivateHost($host) || aiPinnedTarget($url) === null) {
         return ['ok' => false, 'code' => 0, 'data' => null, 'raw' => '', 'err' => tn('ai.err_blocked'), 'blocked' => true];
     }
     $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
@@ -123,6 +158,7 @@ function aiHttpJson($url, $apiKey, $payload, $timeout = 60) {
             CURLOPT_CONNECTTIMEOUT => 15,
             CURLOPT_TIMEOUT => max(5, (int)$timeout),
         ]);
+        aiApplyCurlPin($ch, $url);
         $raw = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
@@ -131,19 +167,8 @@ function aiHttpJson($url, $apiKey, $payload, $timeout = 60) {
         $data = json_decode($raw, true);
         return ['ok' => $code >= 200 && $code < 300, 'code' => $code, 'data' => is_array($data) ? $data : null, 'raw' => (string)$raw, 'err' => ''];
     }
-    $ctx = stream_context_create(['http' => [
-        'method' => 'POST',
-        'header' => implode("\r\n", $headers),
-        'content' => $body,
-        'timeout' => max(5, (int)$timeout),
-        'ignore_errors' => true,
-    ]]);
-    $raw = @file_get_contents($url, false, $ctx);
-    if ($raw === false) return ['ok' => false, 'code' => 0, 'data' => null, 'raw' => '', 'err' => tn('ai.err_request_failed')];
-    $code = 0;
-    foreach ($http_response_header ?? [] as $h) { if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) $code = (int)$m[1]; }
-    $data = json_decode($raw, true);
-    return ['ok' => $code >= 200 && $code < 300, 'code' => $code, 'data' => is_array($data) ? $data : null, 'raw' => (string)$raw, 'err' => ''];
+    // v6.4.9：无 curl 时不降级到会再次解析 DNS 的 stream 回退（无法固定 IP → fail-closed）。
+    return ['ok' => false, 'code' => 0, 'data' => null, 'raw' => '', 'err' => tn('ai.err_request_failed'), 'blocked' => true];
 }
 
 /** 连通性测试：用所选白名单 base_url + 该账号 Key + 其填写的模型名发一次最小请求。

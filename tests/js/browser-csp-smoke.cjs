@@ -3,9 +3,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright-core');
+let chromium;
+try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('playwright-core')); }
 const root = path.resolve(__dirname, '..', '..');
-const EDGE = process.env.YSM_EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const EDGE = process.env.YSM_EDGE || (process.platform === 'win32' ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : '');
 const actions = fs.readFileSync(path.join(root, 'js', 'ysm-actions.js'));
 const nonce = 'TESTNONCE1234567890';
 function page(scriptTag) {
@@ -31,7 +32,9 @@ const server = http.createServer((req, res) => {
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const browser = await chromium.launch({ executablePath: EDGE, headless: true });
+  const launchOpts = { headless: true };
+  if (EDGE && fs.existsSync(EDGE)) launchOpts.executablePath = EDGE;
+  const browser = await chromium.launch(launchOpts);
   let pass = 0, fail = 0;
   const check = (name, cond, extra) => { if (cond) { pass++; console.log('  ok  ' + name); } else { fail++; console.log('FAIL  ' + name + (extra ? ' — ' + extra : '')); } };
   try {

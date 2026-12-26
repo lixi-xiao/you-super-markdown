@@ -2122,7 +2122,7 @@ YSMPATH
         fi
         # 核心文件 MD5 校验：web 与母本必须逐字节一致（排除 data/ 与签名元数据）
         HC_BAD=""
-        HC_CORE="index.php utils.php api.php sc.php app-config.json css/style.css js/main.js ysm-admin ysm-guard.py"
+        HC_CORE="index.php utils.php api.php sc.php app-config.json css/style.css js/main.js ysm-admin ysm-guard.py cover-pool.php cover-worker.php update-archive-check.php js/ysm-sanitize.js js/ysm-actions.js vendor/purify.min.js"
         # v6.4.7：beta 独有的 AI 模块按存在性纳入；清单由 bootstrap.php 的 require_once 行动态生成，
         #   避免新增模块后漏检（漏检会导致缺文件时 utils.php 加载即致命错误、整站 500，而健康检查仍「通过」）
         HC_CORE="$HC_CORE $(ai_health_files)"
@@ -2214,7 +2214,7 @@ YSMPATH
         RC_HOME=$(curl -sk -o /dev/null -w '%{http_code}' -A 'YSM-HealthCheck/1.0' "https://$RC_DOMAIN/" 2>/dev/null || echo 000)
         RC_API=$(curl -sk -o /dev/null -w '%{http_code}' -A 'YSM-HealthCheck/1.0' "https://$RC_DOMAIN/api.php?action=csrf" 2>/dev/null || echo 000)
         RC_BAD=""
-        RC_CORE="index.php utils.php api.php sc.php app-config.json css/style.css js/main.js ysm-admin ysm-guard.py"
+        RC_CORE="index.php utils.php api.php sc.php app-config.json css/style.css js/main.js ysm-admin ysm-guard.py cover-pool.php cover-worker.php update-archive-check.php js/ysm-sanitize.js js/ysm-actions.js vendor/purify.min.js"
         # v6.4.7：同 HC_CORE——AI 模块清单由 bootstrap.php 动态生成（主线无 lib/ai 时为空）
         RC_CORE="$RC_CORE $(ai_health_files)"
         for RC_F in $RC_CORE; do

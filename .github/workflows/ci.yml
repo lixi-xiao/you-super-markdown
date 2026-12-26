@@ -35,5 +35,19 @@ jobs:
           node --check js/ysm-actions.js
           node --check js/ysm-sanitize.js
           node --check js/ysm-fp.js
+      - name: Install Node test dependencies
+        working-directory: tests/js
+        run: npm ci --no-audit --no-fund
+      - name: Install Playwright Chromium (CI)
+        working-directory: tests/js
+        run: npx playwright install --with-deps chromium
+      - name: JS DOM regression tests
+        working-directory: tests/js
+        run: |
+          node sanitize.test.cjs
+          node actions-paging.test.cjs
+      - name: Browser strict CSP smoke
+        working-directory: tests/js
+        run: node browser-csp-smoke.cjs
       - name: Python syntax
         run: python3 -c "import ast; ast.parse(open('ysm-guard.py', encoding='utf-8').read()); print('ysm-guard.py syntax ok')"

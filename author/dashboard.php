@@ -173,7 +173,7 @@ if (is_dir($articlesDir)) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?= ysmLocale() ?>" data-admin="author">
+<html lang="<?= ysmLocale() ?>" data-admin="author" data-ui="ops">
 <head>
 <script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
 
@@ -181,6 +181,7 @@ if (is_dir($articlesDir)) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.605') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
+<link rel="stylesheet" href="../css/admin-ops.css?v=<?= @filemtime(__DIR__ . '/../css/admin-ops.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
 <script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
@@ -260,10 +261,13 @@ if (is_dir($articlesDir)) {
             <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             <?= t('admin.599', ['n' => count($myArticles)]) ?>
         </div>
+        <?php if (!empty($myArticles)): ?>
         <a href="/sc.php" class="btn btn-primary" style="margin-bottom:16px"><?= t('author.006') ?></a>
+        <?php endif; ?>
         <?php if (empty($myArticles)): ?>
         <div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <a href="/sc.php" class="btn btn-primary"><?= t('author.006') ?></a>
             <p><?= t('author.007') ?></p>
         </div>
         <?php else: ?>

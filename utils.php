@@ -16,6 +16,36 @@ function appConfig($key, $default = '') {
     $config = loadAppConfig();
     return (isset($config[$key]) && $config[$key] !== '') ? $config[$key] : $default;
 }
+// v6.4.9：严格 CSP（script-src 只信任带 nonce 的脚本 + strict-dynamic，不使用 unsafe-inline）。
+// 非脚本资源仍允许内联样式（MathJax/Mermaid 动态生成 style）与 https 图片。
+function ysmCspNonce() {
+    static $nonce = null;
+    if ($nonce === null) $nonce = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
+    return $nonce;
+}
+function ysmCspNonceValue() {
+    return htmlspecialchars(ysmCspNonce(), ENT_QUOTES, 'UTF-8');
+}
+function ysmCspPolicy() {
+    $n = ysmCspNonce();
+    return "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; "
+        . "script-src 'self' 'nonce-$n' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; "
+        . "img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; "
+        . "connect-src 'self'; frame-src 'self'; worker-src 'self' blob:";
+}
+function ysmCspSendHeader() {
+    if (headers_sent()) return;
+    header('Content-Security-Policy: ' . ysmCspPolicy());
+}
+/** index.php 多个 HTML 分支共用的 CSP 安全前端资源（根相对路径）。 */
+function ysmCspHeadAssets() {
+    $n = ysmCspNonceValue();
+    $o = '';
+    $o .= '<script src="vendor/purify.min.js?v=' . @filemtime(__DIR__ . '/vendor/purify.min.js') . '" nonce="' . $n . '"></script>' . "\n";
+    $o .= '<script src="js/ysm-sanitize.js?v=' . @filemtime(__DIR__ . '/js/ysm-sanitize.js') . '" nonce="' . $n . '"></script>' . "\n";
+    $o .= '<script src="js/ysm-actions.js?v=' . @filemtime(__DIR__ . '/js/ysm-actions.js') . '" nonce="' . $n . '"></script>' . "\n";
+    return $o;
+}
 // 版本唯一事实来源：app-config.json 的 version；代码禁止硬编码版本号
 define('APP_VERSION', appConfig('version', '0.0.0'));
 // v4.2.0：卡片封面 / API 背景固定图片源（16:9 横屏随机图，服务器不落地存储、不存缩略图）
@@ -257,36 +287,95 @@ function fetchHttpContent($url, $ua = null, $maxBytes = 0) {
 function fetchAllUsers() {
     return db_all('SELECT * FROM users ORDER BY rowid');
 }
+// ============================================================
+// v6.4.9：用户表由“读全量 → DELETE 全表 → 整表重插”改为行级写。
+// 旧写法会让并发注册/管理员操作互相覆盖（丢失新用户/新改密），也把每次
+// 单字段修改放大为整表写。以下函数是用户写入的唯一入口（列清单与
+// db_init_schema 的 users 表保持一一对应）。
+// ============================================================
+const YSM_USER_COLUMNS = ['id', 'account', 'nickname', 'password', 'avatar', 'signature', 'role',
+    'station_id', 'created', 'created_by', 'email', 'disabled', 'last_login', 'login_count', 'tv',
+    'home_font', 'home_lang', 'username'];
+
+/** 把调用方数组按 users 列清单归一为绑定值（等价旧 replaceAllUsers 的列默认值）。 */
+function ysmUserRowValues(array $u): array {
+    return [
+        $u['id'] ?? '', $u['account'] ?? '', $u['nickname'] ?? '', $u['password'] ?? '',
+        $u['avatar'] ?? '', $u['signature'] ?? '', $u['role'] ?? 'user',
+        $u['station_id'] ?? '', $u['created'] ?? '', $u['created_by'] ?? '',
+        $u['email'] ?? '', (int)($u['disabled'] ?? 0),
+        $u['last_login'] ?? '', (int)($u['login_count'] ?? 0),
+        (int)($u['tv'] ?? 0),
+        in_array(($u['home_font'] ?? ''), ['', 'default', 'custom'], true) ? ($u['home_font'] ?? '') : '',
+        (string)($u['home_lang'] ?? ''),
+        (string)($u['username'] ?? ''),
+    ];
+}
+/** 新增一个用户（唯一索引冲突时抛异常，由调用方转 409）。 */
+function ysmUserInsert(array $u): void {
+    db_exec('INSERT INTO users (id, account, nickname, password, avatar, signature, role, station_id, created, created_by, email, disabled, last_login, login_count, tv, home_font, home_lang, username) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ysmUserRowValues($u));
+}
+/** 按 id 只更新给定列（白名单），绝不整表重写。返回受影响行数。 */
+function ysmUserUpdate(string $id, array $fields): int {
+    $sets = []; $vals = [];
+    foreach ($fields as $k => $v) {
+        if (!in_array($k, YSM_USER_COLUMNS, true) || $k === 'id') continue;
+        $sets[] = $k . ' = ?';
+        $vals[] = ($k === 'disabled' || $k === 'login_count' || $k === 'tv') ? (int)$v : (string)$v;
+    }
+    if (!$sets) return 0;
+    $vals[] = $id;
+    db_exec('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?', $vals);
+    return (int)db()->query('SELECT changes()')->fetchColumn();
+}
+/** 按 id 删除一个用户（调用方负责权限判断与残留清理）。 */
+function ysmUserDelete(string $id): int {
+    db_exec('DELETE FROM users WHERE id = ?', [$id]);
+    return (int)db()->query('SELECT changes()')->fetchColumn();
+}
+/** 兼容旧接口：仅做按 id 的 upsert，绝不删除未出现在 $users 中的行。 */
 function replaceAllUsers($users) {
-    // 全量替换（保持原函数语义：写入完整用户列表）
-    // v2.5.4：INSERT OR REPLACE 防止列表内重复 id 触发唯一约束冲突导致事务回滚
-    // v2.9.0：列清单加入 email（注册验证引入，漏列会导致全量替换时邮箱丢失）
-    // v4.5.0：列清单加入 tv（token_version 并发踢旧，漏列会导致全量替换时所有会话被误踢）
-    // v6.0.0：列清单加入 home_font / home_lang（账号级默认首页字体与基础语言，漏列会丢失）
     $pdo = db();
-    $pdo->beginTransaction();
+    $own = !$pdo->inTransaction();
+    if ($own) $pdo->beginTransaction();
     try {
-        $pdo->exec('DELETE FROM users');
-        $st = $pdo->prepare('INSERT OR REPLACE INTO users (id, account, nickname, password, avatar, signature, role, station_id, created, created_by, email, disabled, last_login, login_count, tv, home_font, home_lang, username) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        foreach ($users as $u) {
-            $st->execute([
-                $u['id'] ?? '', $u['account'] ?? '', $u['nickname'] ?? '', $u['password'] ?? '',
-                $u['avatar'] ?? '', $u['signature'] ?? '', $u['role'] ?? 'user',
-                $u['station_id'] ?? '', $u['created'] ?? '', $u['created_by'] ?? '',
-                $u['email'] ?? '', (int)($u['disabled'] ?? 0),
-                $u['last_login'] ?? '', (int)($u['login_count'] ?? 0),
-                (int)($u['tv'] ?? 0),
-                in_array(($u['home_font'] ?? ''), ['', 'default', 'custom'], true) ? $u['home_font'] : '',
-                (string)($u['home_lang'] ?? ''),
-                (string)($u['username'] ?? ''),
-            ]);
-        }
-        $pdo->commit();
-    } catch (Exception $e) {
-        $pdo->rollBack();
+        $cols = implode(', ', YSM_USER_COLUMNS);
+        $set = implode(', ', array_map(fn($c) => $c . ' = excluded.' . $c, array_slice(YSM_USER_COLUMNS, 1)));
+        $st = $pdo->prepare('INSERT INTO users (' . $cols . ') VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' . $set);
+        foreach ($users as $u) $st->execute(ysmUserRowValues($u));
+        if ($own) $pdo->commit();
+    } catch (Throwable $e) {
+        if ($own && $pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
 }
+// ============================================================
+// v6.4.9：评论由“整篇文章 DELETE + 整树重插”改为行级写。
+// 旧写法在并发 post/reply/delete 时互相覆盖（一个请求的陈旧整树会抹掉
+// 另一个请求刚写入的评论），单条新评论也会重写整篇文章的评论。
+// ============================================================
+/** 插入单条评论（平表，parent_id 为空串表示根评论）。 */
+function ysmCommentInsert(array $r): void {
+    db_exec('INSERT INTO comments (id, article, parent_id, user_id, account, nickname, avatar, signature, content, likes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
+        $r['id'], $r['article'], $r['parent_id'] ?? '', $r['user_id'] ?? '', $r['account'] ?? '',
+        $r['nickname'] ?? '', $r['avatar'] ?? '', $r['signature'] ?? '', $r['content'] ?? '',
+        (int)($r['likes'] ?? 0), $r['created_at'] ?? date('Y-m-d H:i:s'),
+    ]);
+}
+/** 取某文章里的一条评论原文（权限判断用）。 */
+function ysmCommentRow($article, $id) {
+    return db_one('SELECT * FROM comments WHERE article = ? AND id = ? LIMIT 1', [$article, $id]);
+}
+/** 删除一条评论及其全部后代（递归 CTE，只动该文章的匹配子树）。 */
+function ysmCommentDeleteSubtree($article, $id): int {
+    db_exec('WITH RECURSIVE sub(id) AS ('
+        . 'SELECT id FROM comments WHERE article = ? AND id = ? '
+        . 'UNION ALL SELECT c.id FROM comments c JOIN sub s ON c.parent_id = s.id WHERE c.article = ?'
+        . ') DELETE FROM comments WHERE article = ? AND id IN (SELECT id FROM sub)',
+        [$article, $id, $article, $article]);
+    return (int)db()->query('SELECT changes()')->fetchColumn();
+}
+
 function genId() { return bin2hex(random_bytes(8)); }
 
 /** v2.11.5：生成随机强密码（符合统一策略：至少 8 位且同时包含大小写字母与数字；用于超管重置用户密码） */
@@ -413,6 +502,38 @@ function readArticleMeta($filePath) {
         if (is_array($meta)) return $meta;
     }
     return [];
+}
+
+// v6.4.9：ZIP/ .md 导入的 META 规范化——不允许上传包伪造归属、发布状态或塞入非白名单字段。
+// 归属强制为当前登录用户；status 只接受 published/draft/scheduled；其余字段按白名单保留。
+function ysmNormalizeImportedArticleMeta($docBody, $myId, $myNick) {
+    if (!preg_match('/^<!--META(.*?)-->/s', $docBody, $mm)) return $docBody;
+    $meta = json_decode(trim($mm[1]), true);
+    if (!is_array($meta)) $meta = [];
+    $meta['author_id'] = $myId;
+    if (trim((string)($meta['author'] ?? '')) === '' && $myNick !== '') $meta['author'] = $myNick;
+    $allowed = ['category', 'tags', 'excerpt', 'author', 'author_id', 'license', 'licenseUrl', 'status', 'publish_at', 'cover'];
+    $clean = [];
+    foreach ($allowed as $k) {
+        if (array_key_exists($k, $meta)) $clean[$k] = $meta[$k];
+    }
+    $st = (string)($clean['status'] ?? 'published');
+    if (!in_array($st, ['published', 'draft', 'scheduled'], true)) $st = 'published';
+    if ($st === 'scheduled') {
+        $pa = trim((string)($clean['publish_at'] ?? ''));
+        if ($pa === '') {
+            $st = 'published';
+        } else {
+            $clean['publish_at'] = str_replace('T', ' ', $pa);
+        }
+    }
+    if ($st === 'published') {
+        unset($clean['status'], $clean['publish_at']);
+    } else {
+        $clean['status'] = $st;
+        if ($st !== 'scheduled') unset($clean['publish_at']);
+    }
+    return preg_replace('/^<!--META.*?-->/s', '<!--META' . json_encode($clean, JSON_UNESCAPED_UNICODE) . '-->', $docBody, 1);
 }
 
 // ===== v4.4.2：QQ 音乐通道已移除（cookie 检测过严、服务器端申请违反用户协议），
@@ -912,19 +1033,26 @@ function validateBackendUser() {
 // v2.2 审计日志 + 哈希链（SQLite 存储）
 // ============================================================
 // 链尾文件保留（root 只读镜像 + 守护背书依赖）；主日志存 audit 表
-define('AUDIT_CHAIN_FILE', __DIR__ . '/data/.audit_chain');
-define('AUDIT_MIRROR_DIR', '/opt/you-super-markdown/logs/');
+// v6.4.9：路径/上限允许测试用环境变量重定向（生产默认值不变）。
+define('AUDIT_CHAIN_FILE', getenv('YSM_AUDIT_CHAIN_FILE') ?: __DIR__ . '/data/.audit_chain');
+define('AUDIT_MIRROR_DIR', getenv('YSM_AUDIT_MIRROR_DIR') ?: '/opt/you-super-markdown/logs/');
 define('AUDIT_MIRROR_DB', AUDIT_MIRROR_DIR . 'ysm.db');
 define('EMAIL_ALERT', '/usr/local/bin/ysm-alert');
 // v5.0.0 P7（审计链加固）：审计母密钥——安装期由 ysm-install.sh 用 openssl rand -hex 32 生成一次，
 // 存放于 webroot 外 /opt/you-super-markdown/secrets/audit_key（root 0600）。仅 root/守护进程可读；
 // www-data（PHP）读不到，故 PHP 无法计算合法 hash（链由 root 守护进程加封）。
-define('AUDIT_KEY_FILE', '/opt/you-super-markdown/secrets/audit_key');
+define('AUDIT_KEY_FILE', getenv('YSM_AUDIT_KEY_FILE') ?: '/opt/you-super-markdown/secrets/audit_key');
 // v5.0.0 P0-4：预期审计链 epoch（安装/迁移写入 secrets/audit_epoch，root 0600）。
 // 预期 >=2 时，链必须至少进入 sealed(HMAC) 段；整条链停在 legacy(sha256) 视为 invalid
 // ——防止「纯 legacy(sha256) 链」被整体伪造（sha256 无密钥，任何写入者都能重算）。
 // www-data 读不到 secrets 目录（0700 root）→ readAuditEpoch() 返回 0（未知），保持既有 delegated 语义。
-define('AUDIT_EPOCH_FILE', '/opt/you-super-markdown/secrets/audit_epoch');
+define('AUDIT_EPOCH_FILE', getenv('YSM_AUDIT_EPOCH_FILE') ?: '/opt/you-super-markdown/secrets/audit_epoch');
+// v6.4.9（审计 10000 条滚动）：root 守护在 seal 阶段维护保留窗口。
+// 边界文件由 root 所有、经审计密钥 HMAC 认证；PHP 只读（www-data 不可写），
+// 它记录窗口首条（first_retained_id）及被截断链尾（prev_hash）——校验从该锚点起算，
+// 既不破坏链，也不能被 www-data 伪造/截断。
+define('AUDIT_WINDOW_FILE', getenv('YSM_AUDIT_WINDOW_FILE') ?: '/opt/you-super-markdown/audit_window.json');
+define('AUDIT_MAX_ROWS', max(1, (int)(getenv('YSM_AUDIT_MAX_ROWS') ?: 10000)));
 
 function auditLog($action, $target = '', $detail = '', $result = 'success') {
     $user = $_SESSION['cmt_user'] ?? null;
@@ -952,11 +1080,9 @@ function auditLog($action, $target = '', $detail = '', $result = 'success') {
         $entry['ip'], $entry['action'], $entry['target'], $entry['detail'], $entry['result'],
         $entry['hash'], $entry['prev_hash'],
     ]);
-    // 上限 10000 条
-    $cnt = db_one('SELECT COUNT(*) AS c FROM audit')['c'] ?? 0;
-    if ($cnt > 10000) {
-        db_exec('DELETE FROM audit WHERE rowid IN (SELECT rowid FROM audit ORDER BY rowid ASC LIMIT ?)', [$cnt - 10000]);
-    }
+    // v6.4.9：PHP 不再删除审计行（旧上限裁剪会移除链首并自断链）。
+    // 保留窗口由 root 守护在 seal 阶段滚动并写 AUDIT_WINDOW_FILE 边界锚点；
+    // 本函数只负责写入待加封的原始条目。
     // 链尾文件（data/.audit_chain 与 root 镜像 audit_chain）改由守护进程加封/背书时写入；
     // PHP 已不持有 hash，此处不再写链尾（否则会以空串覆盖有效链尾）。
     return $entry;
@@ -1004,6 +1130,43 @@ function readAuditEpoch() {
     return (int)trim((string)@file_get_contents(AUDIT_EPOCH_FILE));
 }
 
+// v6.4.9：审计保留窗口边界（root 守护维护、HMAC 认证）。PHP 只读；无法读钥时仅做结构校验。
+function ysmAuditWindowMac(array $j, string $key): string {
+    unset($j['mac']);
+    ksort($j);
+    return hash_hmac('sha256', json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $key);
+}
+function ysmAuditWindowRead() {
+    $p = AUDIT_WINDOW_FILE;
+    if (!is_file($p)) return ['present' => false, 'valid' => false];
+    $j = json_decode((string)@file_get_contents($p), true);
+    if (!is_array($j) || empty($j['first_retained_id']) || !is_string($j['first_retained_id'])
+        || !isset($j['prev_hash']) || !is_string($j['prev_hash'])) {
+        return ['present' => true, 'valid' => false];
+    }
+    $key = readAuditKey();
+    if ($key !== '') {
+        if (!isset($j['mac']) || !is_string($j['mac']) || !hash_equals(ysmAuditWindowMac($j, $key), $j['mac'])) {
+            return ['present' => true, 'valid' => false];
+        }
+    }
+    return ['present' => true, 'valid' => true, 'first_retained_id' => $j['first_retained_id'],
+        'prev_hash' => $j['prev_hash'], 'seq' => (int)($j['seq'] ?? 0)];
+}
+/** 仅供 root 侧恢复流程写入边界；www-data 没有目录写权限，失败返回 false。 */
+function ysmAuditWindowWrite(string $firstId, string $prevHash, int $seq, ?int $maxRows = null): bool {
+    $j = ['version' => 1, 'first_retained_id' => $firstId, 'prev_hash' => $prevHash,
+        'seq' => $seq, 'max_rows' => $maxRows ?? AUDIT_MAX_ROWS, 'created' => time()];
+    ksort($j);
+    $key = readAuditKey();
+    if ($key !== '') $j['mac'] = hash_hmac('sha256', json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $key);
+    $tmp = AUDIT_WINDOW_FILE . '.tmp.' . getmypid();
+    if (@file_put_contents($tmp, json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) return false;
+    @chmod($tmp, 0644);
+    if (!@rename($tmp, AUDIT_WINDOW_FILE)) { @unlink($tmp); return false; }
+    return true;
+}
+
 // v5.0.0 P7：epoch 分段校验（行为/返回兼容旧接口，新增 delegated/pending 字段）——
 //   epoch 1 = 旧 sha256 链（历史段）：hash = sha256(entry_json)，genesis 为空串；
 //   epoch 2 = 新 HMAC 链：hash = HMAC-SHA256(audit_key, prev_hash + entry_json)。
@@ -1013,8 +1176,35 @@ function readAuditEpoch() {
 function verifyAuditChain() {
     $logs = db_all('SELECT * FROM audit ORDER BY rowid ASC');
     if (empty($logs)) return ['valid' => true, 'count' => 0, 'delegated' => false, 'pending' => 0];
+    // v6.4.9：从 root 签名边界开始校验保留窗口；旧库无边界文件时仍从创世空串开始。
+    $window = ysmAuditWindowRead();
+    if ($window['present'] && !$window['valid']) {
+        return ['valid' => false, 'broken_at' => -1, 'count' => count($logs), 'delegated' => false, 'pending' => 0, 'window_error' => 'invalid_boundary'];
+    }
+    $__winStart = 0; $__winPrev = '';
+    if (!empty($window['valid'])) {
+        $__found = -1;
+        foreach ($logs as $__idx => $__r) {
+            if (($__r['id'] ?? '') === $window['first_retained_id']) { $__found = $__idx; break; }
+        }
+        if ($__found < 0) {
+            if (($logs[0]['action'] ?? '') === 'audit_cleared' && ($logs[0]['prev_hash'] ?? '') === '') {
+                // 超管合法清空后的新链（root 守护下一轮也会重置边界文件）
+                $window = ['valid' => false];
+            } else {
+                return ['valid' => false, 'broken_at' => 0, 'count' => count($logs), 'delegated' => false, 'pending' => 0, 'window_error' => 'first_retained_id_missing'];
+            }
+        } else {
+            $__winStart = $__found;
+            $__winPrev = $window['prev_hash'];
+            $logs = array_slice($logs, $__winStart);
+        }
+    }
     $key = readAuditKey();
-    $prevHash = '';
+    $prevHash = $__winPrev;
+    if ($__winStart > 0 && (($logs[0]['prev_hash'] ?? '') !== $prevHash)) {
+        return ['valid' => false, 'broken_at' => 0, 'count' => count($logs), 'delegated' => false, 'pending' => 0, 'window_error' => 'boundary_prev_mismatch'];
+    }
     $phase = 'legacy';    // legacy(旧段 sha256) → sealed(新段 HMAC)
     $delegated = false;   // 无密钥、无法本地校验新段
     $pending = 0;
@@ -1044,7 +1234,7 @@ function verifyAuditChain() {
         } else {
             // 新段（HMAC）
             if ($key !== '') {
-                if (!hash_equals(hash_hmac('sha256', $prevHash . $entryJson, $key), $expectedHash)) {
+                if (($entry['prev_hash'] ?? '') !== $prevHash || !hash_equals(hash_hmac('sha256', $prevHash . $entryJson, $key), $expectedHash)) {
                     return ['valid' => false, 'broken_at' => $i, 'count' => $n, 'delegated' => $delegated, 'pending' => $pending];
                 }
             } else {
@@ -1149,6 +1339,14 @@ function recoverAuditFromMirror() {
         file_put_contents(AUDIT_CHAIN_FILE, $tail, LOCK_EX);
         if (is_dir(AUDIT_MIRROR_DIR)) {
             @file_put_contents(AUDIT_MIRROR_DIR . 'audit_chain', $tail, LOCK_EX);
+        }
+        // v6.4.9：恢复出的表可能已是“窗口后”的片段——把边界的 first/prev 对齐到恢复表首条，
+        // 否则旧边界会因找不到 first_retained_id 而误判断链。仅在 root CLI 能读钥/写文件时成功。
+        if (!empty($rows)) {
+            $__wseq = (int)(ysmAuditWindowRead()['seq'] ?? 0) + 1;
+            if (!ysmAuditWindowWrite((string)$rows[0]['id'], (string)($rows[0]['prev_hash'] ?? ''), $__wseq)) {
+                error_log('recoverAuditFromMirror 审计窗口边界写入失败');
+            }
         }
     } catch (Exception $e) {
         // 链尾刷新失败不应判定恢复失败（表已恢复），仅记录
@@ -1870,12 +2068,8 @@ function avatar_upload($userId, $file) {
         if ($e !== $ext && file_exists($dir . $name . '.' . $e)) @unlink($dir . $name . '.' . $e);
     }
     $url = 'data/avatars/' . $name . '.' . $ext . '?v=' . time();
-    $users = fetchAllUsers();
-    foreach ($users as &$u) {
-        if ($u['id'] === $userId) { $u['avatar'] = $url; break; }
-    }
-    unset($u);
-    replaceAllUsers($users);
+    // v6.4.9：只更新该用户 avatar 列，不再整表重写。
+    ysmUserUpdate((string)$userId, ['avatar' => $url]);
     if (!empty($_SESSION['cmt_user']['id']) && $_SESSION['cmt_user']['id'] === $userId) {
         $_SESSION['cmt_user']['avatar'] = $url;
     }
@@ -2933,12 +3127,7 @@ function update_pending_author_status($id, $status) {
 function create_author_from_pending($row) {
     $username = ysmUsernameNormalize($row['username'] ?? '');
     if ($username === '') $username = ysmUsernameNormalize($row['account'] ?? '');
-    $users = fetchAllUsers();
-    foreach ($users as $u) {
-        if ($username !== '' && ysmUsernameNormalize($u['username'] ?? '') === $username) return false;
-        if (!empty($u['email']) && ($u['email'] ?? '') === $row['email']) return false;
-    }
-    $users[] = [
+    $__newAuthor = [
         'id' => genId(),
         'account' => $username,
         'username' => $username,
@@ -2950,8 +3139,21 @@ function create_author_from_pending($row) {
         'created' => date('Y-m-d H:i:s'),
         'created_by' => 'dual_verify',
     ];
-    replaceAllUsers($users);
-    return true;
+    // v6.4.9：BEGIN IMMEDIATE 内复查唯一性并只 INSERT 新写作者，避免与并发注册互相覆盖。
+    $pdo = db();
+    try {
+        $pdo->exec('BEGIN IMMEDIATE');
+        foreach (fetchAllUsers() as $u) {
+            if ($username !== '' && ysmUsernameNormalize($u['username'] ?? '') === $username) { $pdo->exec('ROLLBACK'); return false; }
+            if (!empty($u['email']) && ($u['email'] ?? '') === $row['email']) { $pdo->exec('ROLLBACK'); return false; }
+        }
+        ysmUserInsert($__newAuthor);
+        $pdo->exec('COMMIT');
+        return true;
+    } catch (Throwable $e) {
+        try { $pdo->exec('ROLLBACK'); } catch (Throwable $__e) {}
+        return false;
+    }
 }
 
 /** 给超管发送写作者创建确认邮件（一次性链接，confirm_link_ttl 秒有效） */
@@ -3404,7 +3606,7 @@ function renderPager(array $p, string $pageParam, array $extra = [], string $per
     $html = '<nav class="pagination">';
     // 左：总数 + 每页条数（始终显示）
     $html .= '<div class="pagination-info"><span class="page-info">' . t('admin.617', ['n' => (int)$p['total']]) . '</span>'
-           . '<label class="per-page">' . t('admin.618') . ' <select data-pp-url="' . $enc($ppTpl) . '" onchange="if(this.dataset.ppUrl)location.href=this.dataset.ppUrl.replace(\'__PP__\',this.value)">';
+           . '<label class="per-page">' . t('admin.618') . ' <select data-pp-url="' . $enc($ppTpl) . '" data-ysm-change="ppNavigate">';
     foreach ([10, 20, 50, 100] as $opt) {
         $html .= '<option value="' . $opt . '"' . ($opt === $perPage ? ' selected' : '') . '>' . $opt . '</option>';
     }
@@ -3432,7 +3634,7 @@ function renderPager(array $p, string $pageParam, array $extra = [], string $per
                . '<input type="number" class="page-jump" min="1" max="' . $pages . '" placeholder="' . t('admin.625') . '" data-pg-url="' . $enc($pgTpl) . '" '
                . 'onchange="if(this.value&&this.dataset.pgUrl)location.href=this.dataset.pgUrl.replace(\'__PG__\',this.value)" '
                . 'onkeydown="if(event.key===\'Enter\')this.onchange()">'
-               . '<button type="button" class="page-btn" onclick="var i=this.previousElementSibling;if(i&&i.value&&i.dataset.pgUrl)location.href=i.dataset.pgUrl.replace(\'__PG__\',i.value)">' . t('admin.626') . '</button></div>';
+               . '<button type="button" class="page-btn" data-ysm-click="pgGo">' . t('admin.626') . '</button></div>';
     }
     return $html . '</nav>';
 }
@@ -4085,4 +4287,3 @@ function systemMailHealth() {
 
 // v6.4.0：AI 模块挂载点（beta 独有；master 无 lib/ai/ 时自动跳过）
 if (is_file(__DIR__ . '/lib/ai/bootstrap.php')) require_once __DIR__ . '/lib/ai/bootstrap.php';
-

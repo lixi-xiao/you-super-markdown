@@ -65,5 +65,5 @@
         </div>
     </div>
 </div>
-<script>window.YSM_AI_CFG = {configUrl: <?= json_encode($aiConfigUrl) ?>};</script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.YSM_AI_CFG = {configUrl: <?= json_encode($aiConfigUrl) ?>};</script>
 <?php endif; ?>

@@ -91,7 +91,7 @@
             <div class="ai-model-provider">
                 <div class="ai-model-provider-head">
                     <span class="ai-model-provider-name"><?= !empty($p['label_key']) ? t($p['label_key']) : htmlspecialchars($p['label']) ?></span>
-                    <button type="button" class="btn btn-sm btn-outline" onclick="aiModelAddRow('<?= htmlspecialchars($pid) ?>')"><?= t('ai.065') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ysm-click="aiModelAddRow" data-ysm-args='["<?= htmlspecialchars($pid) ?>"]'><?= t('ai.065') ?></button>
                 </div>
                 <div class="table-wrap">
                 <table class="ai-model-table">
@@ -105,7 +105,7 @@
                         <td><input class="form-input" type="number" min="0" name="ai_model_catalog[<?= htmlspecialchars($pid) ?>][<?= (int)$ri ?>][max_out_tokens]" value="<?= (int)$m['max_out_tokens'] ?>"></td>
                         <td><input class="form-input" type="number" min="0" name="ai_model_catalog[<?= htmlspecialchars($pid) ?>][<?= (int)$ri ?>][timeout]" value="<?= (int)$m['timeout'] ?>"></td>
                         <td><input class="form-input" type="number" min="0" name="ai_model_catalog[<?= htmlspecialchars($pid) ?>][<?= (int)$ri ?>][timeout_stream]" value="<?= (int)$m['timeout_stream'] ?>"></td>
-                        <td><button type="button" class="btn btn-sm btn-danger" onclick="this.closest('tr').remove()"><?= t('ai.049') ?></button></td>
+                        <td><button type="button" class="btn btn-sm btn-danger" data-ysm-click="removeRow"><?= t('ai.049') ?></button></td>
                     </tr>
                     <?php endforeach; ?>
                     </tbody>
@@ -133,7 +133,7 @@
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label"><?= t('ai.055') ?></label>
-                    <select class="form-select" onchange="document.getElementById('aiClearUser').value=this.value">
+                    <select class="form-select" data-ysm-change="aiClearUserSync">
                         <option value=""><?= t('ai.056') ?></option>
                         <?php foreach ($aiCandidates as $cu): ?>
                         <option value="<?= htmlspecialchars($cu['id']) ?>"><?= htmlspecialchars(($cu['nickname'] ?? '') . '（' . ($cu['account'] ?? '') . '，' . ($cu['role'] ?? '') . '）') ?></option>

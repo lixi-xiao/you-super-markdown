@@ -54,7 +54,7 @@
         table.innerHTML = head + rows.map(function (r) {
             var st = r.status || 'active';
             var fav = r.favicon
-                ? '<img src="' + esc(r.favicon) + '" alt="" style="width:28px;height:28px;border-radius:6px;object-fit:cover;background:#f1f5f9" onerror="this.style.display=\'none\'">'
+                ? '<img src="' + esc(r.favicon) + '" alt="" style="width:28px;height:28px;border-radius:6px;object-fit:cover;background:#f1f5f9" data-ysm-error="hide">'
                 : '<span style="display:inline-flex;width:28px;height:28px;border-radius:6px;background:#eef2ff;color:#4f46e5;align-items:center;justify-content:center;font-weight:700">' + esc((r.site_name || '?').charAt(0).toUpperCase()) + '</span>';
             var checked = r.last_check ? new Date(r.last_check * 1000).toLocaleString() : '—';
             var toggle = st === 'active'

@@ -47,30 +47,43 @@ function updateArchiveReadVersion($pkgPath, $ext) {
         $zip->close();
     } elseif ($ext === 'tar.gz' || $ext === 'gz') {
         if (!function_exists('shell_exec')) return false;
-        $pkgArg = escapeshellarg($pkgPath);
-        $list = @shell_exec('tar -tzf ' . $pkgArg . ' 2>/dev/null');
-        if (!is_string($list) || trim($list) === '') return false;
-        $names = preg_split('/\r?\n/', rtrim($list, "\r\n"));
-        if (!is_array($names) || count($names) === 0) return false;
-        $types = @shell_exec('tar -tvzf ' . $pkgArg . ' 2>/dev/null');
-        if (!is_string($types) || trim($types) === '') return false;
-        foreach (preg_split('/\r?\n/', rtrim($types, "\r\n")) as $line) {
-            if (trim($line) === '') continue;
-            $perm = substr(ltrim($line), 0, 1);
-            if ($perm === 'l' || $perm === 'h') return false;   // tar 软链/硬链
-        }
-        $versionMember = null;
-        foreach ($names as $name) {
-            if (!updateArchiveMemberSafe($name)) return false;
-            $norm = $name;
-            while (strpos($norm, './') === 0) $norm = substr($norm, 2);
-            if ($versionMember === null && $norm === 'version.json') $versionMember = $name;
+        // v6.5.2 终审：Python tarfile 直接返回原始成员名（base64 保留 \n/\r 等控制字符），
+        // 不再把 tar -t 的换行输出拆行判定；软/硬链按成员类型直接拒绝。
+        $pyCode = <<<'PY'
+import sys, tarfile, json, base64
+try:
+    out = {"members": []}
+    with tarfile.open(sys.argv[1], "r:gz") as t:
+        for m in t:
+            if not (m.isreg() or m.isdir()):
+                out["unsafe_type"] = True
+                break
+            out["members"].append([base64.b64encode(m.name.encode("utf-8", "surrogateescape")).decode("ascii"), bool(m.issym() or m.islnk())])
+            probe = m.name
+            while probe.startswith("./"):
+                probe = probe[2:]
+            if "version_b64" not in out and probe == "version.json" and m.isreg():
+                f = t.extractfile(m)
+                if f is not None:
+                    out["version_b64"] = base64.b64encode(f.read()).decode("ascii")
+    print(json.dumps(out, separators=(",", ":")))
+except Exception:
+    sys.exit(2)
+PY;
+        $raw = @shell_exec('python3 -c ' . escapeshellarg($pyCode) . ' ' . escapeshellarg($pkgPath) . ' 2>/dev/null');
+        if (!is_string($raw) || trim($raw) === '') return false;
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !empty($data['unsafe_type']) || empty($data['members'])) return false;
+        foreach ($data['members'] as $item) {
+            if (!is_array($item) || count($item) < 2 || !is_string($item[0] ?? null)) return false;
+            if (!empty($item[1])) return false;   // tar 软链/硬链
+            $name = base64_decode((string)$item[0], true);
+            if (!is_string($name) || !updateArchiveMemberSafe($name)) return false;
             $members[] = $name;
         }
-        if ($versionMember !== null) {
-            $raw = @shell_exec('tar -xOzf ' . $pkgArg . ' -- ' . escapeshellarg($versionMember) . ' 2>/dev/null');
-            if (!is_string($raw)) return false;
-            $rawVersion = $raw;
+        if (isset($data['version_b64']) && is_string($data['version_b64'])) {
+            $rawVersion = base64_decode($data['version_b64'], true);
+            if (!is_string($rawVersion)) return false;
         }
     } else {
         return false;

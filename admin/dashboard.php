@@ -945,7 +945,7 @@ $disabledLangs = (array)($config['disabled_langs'] ?? []);
 $customFontName = (string)($config['custom_font_name'] ?? '');
 ?>
 <!DOCTYPE html>
-<html lang="<?= ysmLocale() ?>" data-admin="super">
+<html lang="<?= ysmLocale() ?>" data-admin="super" data-ui="ops">
 <head>
 <script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
 
@@ -953,6 +953,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.571') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
+<link rel="stylesheet" href="../css/admin-ops.css?v=<?= @filemtime(__DIR__ . '/../css/admin-ops.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
 <script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
@@ -961,7 +962,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('admin.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('admin.001') ?>" aria-controls="sidebar" aria-expanded="false">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('admin.002') ?></div>
@@ -1058,7 +1059,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
     <?php if ($msg === 'reset_fail'): ?><div class="msg msg-error"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><?= t('admin.379') ?></div><?php endif; ?>
     <?php if (!empty($_SESSION['flash_reset_pwd'])): ?>
     <?php $flashPwd = $_SESSION['flash_reset_pwd']; unset($_SESSION['flash_reset_pwd']); ?>
-    <div class="msg msg-warn" style="border:1px dashed var(--accent);background:var(--accent-light,#f0f5ff)">
+    <div class="msg ops-soft-warn">
         <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         <?= t('admin.560') ?> <strong><?= htmlspecialchars($flashPwd['account'] ?? '') ?></strong><?= t('admin.380') ?><code style="font-size:1.1em;font-weight:700"><?= htmlspecialchars($flashPwd['pwd'] ?? '') ?></code>
         <?= t('admin.583') ?>
@@ -1098,26 +1099,40 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="page-subtitle"><?= t('admin.007') ?></div>
     </div>
 
-    <div class="stats-grid">
-        <div class="stat-card"><div class="stat-number"><?= $superCount ?></div><div class="stat-label"><?= t('admin.383') ?></div></div>
-        <div class="stat-card"><div class="stat-number"><?= $stationCount ?></div><div class="stat-label"><?= t('station.003') ?></div></div>
-        <div class="stat-card"><div class="stat-number"><?= $authorCount ?></div><div class="stat-label"><?= t('author.003') ?></div></div>
-        <div class="stat-card"><div class="stat-number"><?= $userCount ?></div><div class="stat-label"><?= t('admin.384') ?></div></div>
+    <div class="ops-status-band" role="group" aria-label="<?= t('admin.486') ?>">
+        <div class="ops-status-cell">
+            <span class="ops-status-label"><?= t('admin.385') ?></span>
+            <span class="ops-status-value ops-status-version"><?= APP_VERSION ?></span>
+        </div>
+        <div class="ops-status-cell">
+            <span class="ops-status-label"><?= t('admin.041') ?></span>
+            <span class="ops-status-value"><span class="ops-channel-tag"><?= htmlspecialchars($config['update_channel'] ?? 'stable') ?></span></span>
+        </div>
+        <div class="ops-status-switches">
+            <div class="ops-switch-item"><span class="ops-switch-label"><?= t('admin.386') ?></span><span class="ops-state <?= empty($config['registration_enabled']) ? 'ops-state-off' : 'ops-state-on' ?>"><i aria-hidden="true"></i><?= empty($config['registration_enabled']) ? '关闭' : '开启' ?></span></div>
+            <div class="ops-switch-item"><span class="ops-switch-label"><?= t('admin.387') ?></span><span class="ops-state <?= empty($config['guest_comments_enabled']) ? 'ops-state-off' : 'ops-state-on' ?>"><i aria-hidden="true"></i><?= empty($config['guest_comments_enabled']) ? '关闭' : '开启' ?></span></div>
+            <div class="ops-switch-item"><span class="ops-switch-label"><?= t('admin.388') ?></span><span class="ops-state <?= empty($config['super_admin_comment']) ? 'ops-state-off' : 'ops-state-on' ?>"><i aria-hidden="true"></i><?= empty($config['super_admin_comment']) ? '关闭' : '开启' ?></span></div>
+        </div>
     </div>
 
-    <div class="card">
-        <div class="card-title">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-            <?= t('admin.486') ?>
+    <div class="ops-overview-grid">
+        <div class="ops-panel ops-roster">
+            <div class="ops-panel-head"><div class="ops-panel-title"><?= t('admin.482') ?></div></div>
+            <div class="ops-role-grid">
+                <div class="ops-role-card ops-role-super"><span class="ops-role-label"><?= t('admin.383') ?></span><span class="ops-role-count"><?= $superCount ?></span></div>
+                <div class="ops-role-card ops-role-station"><span class="ops-role-label"><?= t('station.003') ?></span><span class="ops-role-count"><?= $stationCount ?></span></div>
+                <div class="ops-role-card ops-role-author"><span class="ops-role-label"><?= t('author.003') ?></span><span class="ops-role-count"><?= $authorCount ?></span></div>
+                <div class="ops-role-card ops-role-user"><span class="ops-role-label"><?= t('admin.384') ?></span><span class="ops-role-count"><?= $userCount ?></span></div>
+            </div>
         </div>
-        <div class="table-wrap">
-        <table>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.385') ?></td><td><code><?= APP_VERSION ?></code></td></tr>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.386') ?></td><td><?= empty($config['registration_enabled']) ? '关闭' : '开启' ?></td></tr>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.387') ?></td><td><?= empty($config['guest_comments_enabled']) ? '关闭' : '开启' ?></td></tr>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.388') ?></td><td><?= empty($config['super_admin_comment']) ? '关闭' : '开启' ?></td></tr>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.041') ?></td><td><?= htmlspecialchars($config['update_channel'] ?? 'stable') ?></td></tr>
-        </table>
+        <div class="ops-panel ops-index">
+            <div class="ops-panel-head"><div class="ops-panel-title"><?= t('admin.484') ?></div></div>
+            <nav class="ops-index-nav" aria-label="<?= t('admin.484') ?>">
+                <a class="ops-index-link" href="dashboard.php?tab=logs"><span><?= t('admin.467') ?></span><span class="ops-index-arrow" aria-hidden="true"></span></a>
+                <a class="ops-index-link" href="dashboard.php?tab=security"><span><?= t('admin.469') ?></span><span class="ops-index-arrow" aria-hidden="true"></span></a>
+                <a class="ops-index-link" href="dashboard.php?tab=update"><span><?= t('admin.472') ?></span><span class="ops-index-arrow" aria-hidden="true"></span></a>
+                <a class="ops-index-link" href="dashboard.php?tab=guard"><span><?= t('admin.473') ?></span><span class="ops-index-arrow" aria-hidden="true"></span></a>
+            </nav>
         </div>
     </div>
 
@@ -1253,8 +1268,8 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         ];
     }
     function ysmStatusBadge($u) {
-        if (!empty($u['disabled'])) return '<span class="role-badge" style="background:rgba(229,72,77,.12);color:var(--danger,#e5484d)">' . t('admin.017') . '</span>';
-        return '<span class="role-badge" style="background:rgba(52,199,89,.12);color:#34c759">' . t('admin.018') . '</span>';
+        if (!empty($u['disabled'])) return '<span class="ops-soft-danger role-badge">' . t('admin.017') . '</span>';
+        return '<span class="ops-soft-ok role-badge">' . t('admin.018') . '</span>';
     }
     function ysmOpMenu($u, $stationNames, $detail) {
         if (($u['role'] ?? '') === ROLE_SUPER_ADMIN) return '<span style="color:var(--text-muted);font-size:0.82em">—</span>';
@@ -1423,7 +1438,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             <?= t('admin.614') ?>
         </div>
-        <p style="color:#fca5a5;font-size:0.9em"><?= t('admin.chain_broken_at', ['n' => $chainResult['broken_at']]) ?></p>
+        <p class="ops-text-danger" style="font-size:0.9em"><?= t('admin.chain_broken_at', ['n' => $chainResult['broken_at']]) ?></p>
     </div>
     <?php else: ?>
     <div class="card card-success">
@@ -1787,7 +1802,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <form method="post" data-confirm="<?= htmlspecialchars(t('admin.078'), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="clear_unauth" value="1">
-                <button type="submit" class="btn btn-sm btn-outline" style="color:#ef4444;border-color:#fecaca"><?= t('admin.079') ?></button>
+                <button type="submit" class="ops-outline-danger btn btn-sm btn-outline"><?= t('admin.079') ?></button>
             </form>
             <?php endif; ?>
         </div>
@@ -1885,7 +1900,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="recover_audit" value="1">
                 <input type="hidden" name="challenge_code">
-                <button type="submit" class="btn btn-sm btn-outline" style="color:#f59e0b;border-color:#fcd34d"><?= t('admin.082') ?></button>
+                <button type="submit" class="ops-outline-warn btn btn-sm btn-outline"><?= t('admin.082') ?></button>
             </form>
             <?php elseif (!$chainResult['valid']): ?>
             <span style="color:var(--text-muted);font-size:12px"><?= t('admin.083') ?><code>sudo ysm-admin audit-recover</code></span>
@@ -1897,7 +1912,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="clear_audit" value="1">
                 <input type="hidden" name="challenge_code">
-                <button type="submit" class="btn btn-sm btn-outline" style="color:#ef4444;border-color:#fecaca"><?= t('admin.079') ?></button>
+                <button type="submit" class="ops-outline-danger btn btn-sm btn-outline"><?= t('admin.079') ?></button>
             </form>
         </div>
         <div class="log-toolbar">
@@ -2173,7 +2188,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         </div>
         <p style="font-size:13px;color:var(--text-secondary);margin-bottom:10px;word-break:break-all">
             <?= t('admin.font_current') ?><?= $customFontName !== '' ? htmlspecialchars($customFontName) : t('admin.font_none') ?>
-            <?= !empty($config['custom_font_enabled']) ? ' · <span style="color:#16a34a">' . t('admin.font_enabled') . '</span>' : ' · <span style="color:var(--text-muted)">' . t('admin.font_disabled') . '</span>' ?>
+            <?= !empty($config['custom_font_enabled']) ? ' · <span class="ops-text-ok">' . t('admin.font_enabled') . '</span>' : ' · <span style="color:var(--text-muted)">' . t('admin.font_disabled') . '</span>' ?>
         </p>
         <div class="upload-area">
             <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -2221,9 +2236,9 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 updatePreview();
             });
         });
-        window.testApiUrl = function() { var url = bgApiUrl.value.trim(); if (!url) return; var result = document.getElementById('apiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">' + TK('js.178') + '</span>'; var img = new Image(); img.onload = function() { previewApiSrc = url; result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div style="font-size:12px;color:#16a34a;margin-top:4px">' + TK('js.179') + '</div>'; updatePreview(); }; img.onerror = function() { result.innerHTML = '<div style="font-size:12px;color:#dc2626">' + TK('js.180') + '</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
+        window.testApiUrl = function() { var url = bgApiUrl.value.trim(); if (!url) return; var result = document.getElementById('apiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">' + TK('js.178') + '</span>'; var img = new Image(); img.onload = function() { previewApiSrc = url; result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div class="ops-text-ok" style="font-size:12px; margin-top:4px">' + TK('js.179') + '</div>'; updatePreview(); }; img.onerror = function() { result.innerHTML = '<div class="ops-text-danger" style="font-size:12px">' + TK('js.180') + '</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
         // v4.2.4：卡片封面 API 测试（仅探测可加载性，实际抓取走服务端池化代理）
-        window.testCardCoverApi = function() { var input = document.getElementById('cardCoverApiInput'); var url = input.value.trim(); if (!url) return; var result = document.getElementById('cardCoverApiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">' + TK('js.178') + '</span>'; var img = new Image(); img.onload = function() { result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div style="font-size:12px;color:#16a34a;margin-top:4px">' + TK('js.181') + '</div>'; }; img.onerror = function() { result.innerHTML = '<div style="font-size:12px;color:#dc2626">' + TK('js.180') + '</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
+        window.testCardCoverApi = function() { var input = document.getElementById('cardCoverApiInput'); var url = input.value.trim(); if (!url) return; var result = document.getElementById('cardCoverApiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">' + TK('js.178') + '</span>'; var img = new Image(); img.onload = function() { result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div class="ops-text-ok" style="font-size:12px; margin-top:4px">' + TK('js.181') + '</div>'; }; img.onerror = function() { result.innerHTML = '<div class="ops-text-danger" style="font-size:12px">' + TK('js.180') + '</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
         bgApiUrl.addEventListener('input', function() { previewApiSrc = ''; updatePreview(); });
         blurToggle.addEventListener('change', function() { blurLevelWrap.style.display = blurToggle.checked ? 'block' : 'none'; updatePreview(); });
         blurSlider.addEventListener('input', function() { blurVal.textContent = blurSlider.value + 'px'; updatePreview(); });
@@ -2365,7 +2380,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg><?= t('admin.172') ?></div>
         <div id="updateActionContent">
             <!-- v3.2.2：跨版本更新必须使用全量包提示 -->
-            <div id="crossVerHint" class="msg" style="display:none;margin:0 0 12px;background:rgba(245,158,11,0.14);color:#b45309">
+            <div id="crossVerHint" class="ops-soft-warn msg" style="display:none; margin:0 0 12px">
                 <svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                 <strong><?= t('admin.173') ?></strong><?= t('admin.174') ?><b><?= t('admin.158') ?></b><?= t('admin.578') ?>
             </div>
@@ -2507,7 +2522,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                         ? TK('admin.209').replace('{title}', '<strong>' + TK('admin.210') + '</strong>').replace('{full}', '<strong>' + TK('admin.158') + '</strong>')
                         : (forceFullByRule ? TK('admin.211').replace('{title}', '<strong>' + TK('admin.212') + '</strong>').replace('{full}', '<strong>' + TK('admin.158') + '</strong>') : '');
                     resultDiv.innerHTML = '<div class="msg msg-success" style="margin:0"><svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>' + TK('admin.213').replace('{latest}', '<strong>v' + d.latest_version + '</strong>').replace('{current}', 'v' + d.current_version).replace('{channel}', chLabel) + '</div>' +
-                        (ruleHint ? '<div class="msg" style="margin:8px 0 0;background:rgba(245,158,11,0.14);color:#b45309"><svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' + ruleHint + '</div>' : '');
+                        (ruleHint ? '<div class="ops-soft-warn msg" style="margin:8px 0 0"><svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:-3px;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' + ruleHint + '</div>' : '');
                     document.getElementById('updateActionCard').style.display = 'block';
                     document.getElementById('newVersionText').textContent = 'v' + d.latest_version;
                     pendingUpdateVersion = d.latest_version;
@@ -2544,7 +2559,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 btn.disabled = false;
                 btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> ' + TK('admin.208');
                 var resultDiv = document.getElementById('updateCheckResult');
-                resultDiv.innerHTML = '<div class="msg" style="margin:0;background:rgba(255,80,80,0.15);color:#ff6060"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' + TK('admin.218') + '</div>';
+                resultDiv.innerHTML = '<div class="ops-soft-danger msg" style="margin:0"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' + TK('admin.218') + '</div>';
                 resultDiv.style.display = 'block';
             });
     }
@@ -2972,13 +2987,13 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="page-subtitle"><?= t('admin.247') ?></div>
     </div>
     <?php if ($dMsg === 'saved'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(46,204,113,0.15);color:#2ecc71"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.248') ?></div>
+        <div class="ops-soft-ok msg" style="margin:0 0 16px"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.248') ?></div>
     <?php elseif ($dMsg === 'save_failed'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.249') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.249') ?></div>
     <?php elseif ($dMsg === 'challenge_failed'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.250') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.250') ?></div>
     <?php elseif ($dMsg === 'csrf_error'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.251') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.251') ?></div>
     <?php endif; ?>
 
     <div class="card">
@@ -3088,7 +3103,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <tr><td style="color:var(--text-muted)"><?= t('admin.430') ?></td><td><?= t('admin.431') ?><strong><?= intval($hfishThreshold) ?></strong><?= t('admin.432') ?></td></tr>
             <tr><td style="color:var(--text-muted)"><?= t('admin.433') ?></td><td><?= t('admin.hfish_count', ['n' => count($hfishAttacks), 'm' => $hfishBannedCount]) ?></td></tr>
             <?php if ($hfishError): ?>
-            <tr><td style="color:var(--text-muted)"><?= t('admin.434') ?></td><td><span style="color:#ef4444"><?= htmlspecialchars($hfishError) ?></span></td></tr>
+            <tr><td style="color:var(--text-muted)"><?= t('admin.434') ?></td><td><span class="ops-text-danger"><?= htmlspecialchars($hfishError) ?></span></td></tr>
             <?php endif; ?>
         </table></div>
         <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
@@ -3116,7 +3131,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <td style="font-size:0.85em"><?= htmlspecialchars(implode(', ', array_keys($a['honeypots'] ?? [])) ?: '-') ?></td>
                 <td style="font-size:0.82em;color:var(--text-muted)"><?= htmlspecialchars(implode(', ', array_keys($a['uas'] ?? [])) ?: '-') ?></td>
                 <td style="color:var(--text-muted);font-size:0.85em"><?= htmlspecialchars($a['date'] ?? '') ?></td>
-                <td><?php if (!empty($a['banned'])): ?><span class="chain-badge chain-invalid"><?= t('admin.435') ?></span><?php elseif (!empty($a['skip'])): ?><span class="chain-badge" style="background:rgba(251,191,36,.15);color:#d97706" title="<?= htmlspecialchars($a['skip_reason'] ?? t('admin.587')) ?>"><?= t('admin.436') ?></span><?php else: ?><span class="chain-badge chain-valid"><?= t('admin.437') ?></span><?php endif; ?></td>
+                <td><?php if (!empty($a['banned'])): ?><span class="chain-badge chain-invalid"><?= t('admin.435') ?></span><?php elseif (!empty($a['skip'])): ?><span class="ops-soft-warn chain-badge" title="<?= htmlspecialchars($a['skip_reason'] ?? t('admin.587')) ?>"><?= t('admin.436') ?></span><?php else: ?><span class="chain-badge chain-valid"><?= t('admin.437') ?></span><?php endif; ?></td>
             </tr>
             <?php endforeach; ?>
         </table></div>
@@ -3162,19 +3177,19 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="page-subtitle"><?= t('admin.280') ?></div>
     </div>
     <?php if ($smtpMsg === 'saved'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(46,204,113,0.15);color:#2ecc71"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.281') ?></div>
+        <div class="ops-soft-ok msg" style="margin:0 0 16px"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.281') ?></div>
     <?php elseif ($smtpMsg === 'save_failed'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.282') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.282') ?></div>
     <?php elseif ($smtpMsg === 'challenge_failed'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.250') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.250') ?></div>
     <?php elseif ($smtpMsg === 'csrf_error'): ?>
-        <div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.251') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.251') ?></div>
     <?php endif; ?>
 
     <div class="card">
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><?= t('admin.283') ?></div>
         <?php if ($smtpAdminEmail === ''): ?>
-        <div class="msg" style="margin:0 0 12px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.284') ?></div>
+        <div class="ops-soft-danger msg" style="margin:0 0 12px"><?= t('admin.284') ?></div>
         <?php else: ?>
         <div class="form-hint" style="margin-bottom:12px"><?= t('admin.438') ?><b><?= htmlspecialchars($smtpAdminEmail) ?></b><?= t('admin.439') ?></div>
         <?php endif; ?>
@@ -3202,13 +3217,13 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <tr><td style="color:var(--text-muted)"><?= t('admin.289') ?></td>
                     <td><?php $smtpPassSrc = smtpPassSource(); ?>
                         <?php if ($smtpPassSrc === 'env'): ?>
-                        <span style="color:#34c759;font-size:0.85em"><?= t('admin.290') ?><code>YSM_SMTP_PASS</code><?= t('admin.291') ?><code>/etc/php/*/fpm/pool.d/zz-ysm-secret.conf</code><?= t('admin.292') ?><code>sudo ysm-admin set-smtp-pass</code>）</span>
+                        <span class="ops-text-ok" style="font-size:0.85em"><?= t('admin.290') ?><code>YSM_SMTP_PASS</code><?= t('admin.291') ?><code>/etc/php/*/fpm/pool.d/zz-ysm-secret.conf</code><?= t('admin.292') ?><code>sudo ysm-admin set-smtp-pass</code>）</span>
                         <?php elseif ($smtpPassSrc === 'config'): ?>
-                        <span style="color:#f59e0b;font-size:0.85em"><?= t('admin.293') ?><code>sudo ysm-admin set-smtp-pass</code><?= t('admin.294') ?><code>zz-ysm-secret.conf</code><?= t('admin.295') ?></span>
+                        <span class="ops-text-warn" style="font-size:0.85em"><?= t('admin.293') ?><code>sudo ysm-admin set-smtp-pass</code><?= t('admin.294') ?><code>zz-ysm-secret.conf</code><?= t('admin.295') ?></span>
                         <?php elseif ($smtpPassSrc === 'file'): ?>
-                        <span style="color:#34c759;font-size:0.85em"><?= t('admin.296') ?><code>/opt/you-super-markdown/secrets/smtp_pass</code><?= t('admin.297') ?></span>
+                        <span class="ops-text-ok" style="font-size:0.85em"><?= t('admin.296') ?><code>/opt/you-super-markdown/secrets/smtp_pass</code><?= t('admin.297') ?></span>
                         <?php else: ?>
-                        <span style="color:#ef4444;font-size:0.85em"><?= t('admin.298') ?><code>sudo ysm-admin set-smtp-pass</code><?= t('admin.294') ?><code>zz-ysm-secret.conf</code><?= t('admin.299') ?></span>
+                        <span class="ops-text-danger" style="font-size:0.85em"><?= t('admin.298') ?><code>sudo ysm-admin set-smtp-pass</code><?= t('admin.294') ?><code>zz-ysm-secret.conf</code><?= t('admin.299') ?></span>
                         <?php endif; ?></td></tr>
                 <tr><td style="color:var(--text-muted)"><?= t('admin.575') ?></td>
                     <td><input class="form-input" style="width:220px" type="text" name="smtp_from" value="<?= htmlspecialchars($smtpCfg['from']) ?>" placeholder="<?= t('admin.446') ?>"></td></tr>
@@ -3291,9 +3306,9 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         </div>
         <div class="page-subtitle"><?= t('admin.310') ?></div>
     </div>
-    <?php if ($verifyMsg === 'saved'): ?><div class="msg" style="margin:0 0 16px;background:rgba(46,204,113,0.15);color:#2ecc71"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.369') ?></div><?php endif; ?>
-    <?php if ($verifyMsg === 'csrf_error'): ?><div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.447') ?></div><?php endif; ?>
-    <?php if ($verifyMsg === 'challenge_failed'): ?><div class="msg" style="margin:0 0 16px;background:rgba(255,80,80,0.15);color:#ff6060"><?= t('admin.448') ?></div><?php endif; ?>
+    <?php if ($verifyMsg === 'saved'): ?><div class="ops-soft-ok msg" style="margin:0 0 16px"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><?= t('admin.369') ?></div><?php endif; ?>
+    <?php if ($verifyMsg === 'csrf_error'): ?><div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.447') ?></div><?php endif; ?>
+    <?php if ($verifyMsg === 'challenge_failed'): ?><div class="ops-soft-danger msg" style="margin:0 0 16px"><?= t('admin.448') ?></div><?php endif; ?>
     <div class="card">
         <div class="card-title"><?= t('admin.311') ?></div>
         <form method="post" class="need-challenge" data-confirm="<?= t('admin.cf_verify') ?>">
@@ -3419,10 +3434,10 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <td><?= $tr['cnt'] ?></td>
                 <td><?= date('m-d H:i', (int)$tr['last_ts']) ?></td>
                 <td>
-                    <?php if ($locked > 0): ?><span style="color:#e5484d;font-weight:600"><?= t('common.locked_remain', ['n' => ceil($locked / 60)]) ?></span>
-                    <?php elseif ($tr['score'] >= 200): ?><span style="color:#e5484d;font-weight:600"><?= t('admin.459') ?></span>
-                    <?php elseif ($tr['score'] >= 100): ?><span style="color:#f5a623;font-weight:600"><?= t('admin.460') ?></span>
-                    <?php elseif ($tr['score'] >= 50): ?><span style="color:#f5a623"><?= t('admin.461') ?></span>
+                    <?php if ($locked > 0): ?><span class="ops-text-danger" style="font-weight:600"><?= t('common.locked_remain', ['n' => ceil($locked / 60)]) ?></span>
+                    <?php elseif ($tr['score'] >= 200): ?><span class="ops-text-danger" style="font-weight:600"><?= t('admin.459') ?></span>
+                    <?php elseif ($tr['score'] >= 100): ?><span class="ops-text-warn" style="font-weight:600"><?= t('admin.460') ?></span>
+                    <?php elseif ($tr['score'] >= 50): ?><span class="ops-text-warn"><?= t('admin.461') ?></span>
                     <?php else: ?><span style="color:var(--text-muted)"><?= t('station.136') ?></span><?php endif; ?>
                 </td>
                 <td>
@@ -3584,9 +3599,27 @@ function bindLogoutSubmit(e) {
     fetch(window.location.href.split('?')[0], { method: 'POST', body: fd }).then(function() { location.href = '/'; });
 }
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
-    document.getElementById('sidebarOverlay').classList.toggle('active');
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb) return;
+    var open = !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    if (ov) ov.classList.toggle('active', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && btn && window.matchMedia('(max-width: 768px)').matches && document.activeElement !== btn) btn.focus();
 }
+document.addEventListener('keydown', function(ev) {
+    if (ev.key !== 'Escape') return;
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !sb.classList.contains('open')) return;
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    sb.classList.remove('open');
+    if (ov) ov.classList.remove('active');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
 // v3.0.3：用户操作独立菜单弹窗（⋯ → 单例 userOpModal，注入 template 内容）
 (function() {
     var opModal = document.getElementById('userOpModal');

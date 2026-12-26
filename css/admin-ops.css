@@ -18,6 +18,7 @@ html[data-ui="ops"] {
     --ops-ink-2: #B8B4AA;
     --ops-ink-3: #9C988E;
     --ops-accent: #E9A13B;
+    --ops-selection: rgba(233, 161, 59, 0.28);
     --ops-ok: #46C58C;
     --ops-warn: #E6B450;
     --ops-danger: #FF5D6C;
@@ -78,7 +79,7 @@ html[data-ui="ops"] body {
 }
 
 html[data-ui="ops"] ::selection {
-    background: rgba(233, 161, 59, 0.28);
+    background: var(--ops-selection);
     color: var(--ops-ink);
 }
 
@@ -693,9 +694,8 @@ html[data-ui="ops"] .table-wrap table:has(td .inline-link) td:nth-child(1) .inli
 
 /* ---------- 提示消息 ---------- */
 html[data-ui="ops"] .msg {
-    display: flex;
-    align-items: center;
-    gap: 9px;
+    display: block;
+    position: relative;
     padding: 12px 14px;
     margin-bottom: 18px;
     border: 1px solid transparent;
@@ -706,13 +706,28 @@ html[data-ui="ops"] .msg {
     animation: none;
 }
 
-html[data-ui="ops"] .msg svg {
+html[data-ui="ops"] .msg:has(> svg) {
+    padding-left: 42px;
+}
+
+html[data-ui="ops"] .msg > svg {
+    position: absolute;
+    left: 14px;
+    top: 12px;
     width: 18px;
     height: 18px;
-    flex-shrink: 0;
     stroke: currentColor;
     fill: none;
     stroke-width: 1.8;
+}
+
+html[data-ui="ops"] .msg code {
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font-family: var(--ops-mono);
+    font-size: 0.92em;
 }
 
 html[data-ui="ops"] .msg-success {
@@ -1052,6 +1067,7 @@ html[data-ui="ops"][data-admin="station"] {
     --accent-light: rgba(69, 185, 162, 0.10);
     --accent-subtle: #1E4B44;
     --accent-glass: rgba(69, 185, 162, 0.09);
+    --ops-selection: rgba(69, 185, 162, 0.28);
 }
 
 html[data-ui="ops"] .ops-inline-sm {
@@ -1331,5 +1347,403 @@ html[data-ui="ops"] .modal-foot {
     /* 站长 4+ 列表格：表头不拆字，单元格只在自己的 .table-wrap 内横向滚动；页面本身不溢出。 */
     html[data-ui="ops"][data-admin="station"] .table-wrap > table:has(th:nth-child(4)) {
         min-width: 560px;
+    }
+}
+
+/* ============================================================
+   切片3：超管后台（data-admin="super"）靛蓝身份 + 总览
+   ============================================================ */
+html[data-ui="ops"][data-admin="super"] {
+    --ops-accent: #7C93FF;
+    --accent-hue: 230;
+    --accent-sat: 100%;
+    --accent-lightness: 74%;
+    --accent: var(--ops-accent);
+    --accent-hover: #9AAEFF;
+    --accent-light: rgba(124, 147, 255, 0.10);
+    --accent-subtle: #2B3354;
+    --accent-glass: rgba(124, 147, 255, 0.09);
+    --ops-selection: rgba(124, 147, 255, 0.30);
+}
+
+/* 总览状态带：版本 / 通道 / 三个开关 */
+html[data-ui="ops"] .ops-status-band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    min-height: 72px;
+    margin-bottom: 16px;
+    background: var(--ops-surface);
+    border: 1px solid var(--ops-line);
+    border-radius: var(--ops-radius-card);
+    overflow: hidden;
+}
+
+html[data-ui="ops"] .ops-status-cell {
+    flex: 0 0 auto;
+    min-width: 132px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 12px 20px;
+    border-right: 1px solid var(--ops-line);
+}
+
+html[data-ui="ops"] .ops-status-label {
+    color: var(--ops-ink-3);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    line-height: 1.4;
+}
+
+html[data-ui="ops"] .ops-status-value {
+    color: var(--ops-ink);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.35;
+}
+
+html[data-ui="ops"] .ops-status-version {
+    font-family: var(--ops-mono);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+html[data-ui="ops"] .ops-channel-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid rgba(124, 147, 255, 0.34);
+    border-radius: 4px;
+    background: rgba(124, 147, 255, 0.10);
+    color: var(--ops-accent);
+    font-family: var(--ops-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.03em;
+}
+
+html[data-ui="ops"] .ops-status-switches {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 24px;
+    padding: 10px 20px;
+}
+
+html[data-ui="ops"] .ops-switch-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+html[data-ui="ops"] .ops-switch-label {
+    color: var(--ops-ink-2);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+html[data-ui="ops"] .ops-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ops-ink-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+html[data-ui="ops"] .ops-state i {
+    display: block;
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+html[data-ui="ops"] .ops-state-on { color: var(--ops-ok); }
+html[data-ui="ops"] .ops-state-off { color: var(--ops-ink-3); }
+
+/* 总览两栏：账号编制 + 运维索引 */
+html[data-ui="ops"] .ops-overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+html[data-ui="ops"] .ops-panel {
+    min-width: 0;
+    padding: 20px 22px 18px;
+    background: var(--ops-raised);
+    border: 1px solid var(--ops-line);
+    border-radius: var(--ops-radius-card);
+}
+
+html[data-ui="ops"] .ops-panel-head {
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ops-line);
+}
+
+html[data-ui="ops"] .ops-panel-title {
+    color: var(--ops-ink-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 1.4;
+}
+
+html[data-ui="ops"] .ops-role-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+html[data-ui="ops"] .ops-role-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 15px 14px 14px;
+    background: var(--ops-surface);
+    border: 1px solid var(--ops-line);
+    border-top: 2px solid var(--ops-role-tone, var(--ops-line-strong));
+    border-radius: var(--ops-radius-control);
+}
+
+html[data-ui="ops"] .ops-role-label {
+    color: var(--ops-ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+html[data-ui="ops"] .ops-role-count {
+    color: var(--ops-role-tone, var(--ops-ink));
+    font-family: var(--ops-number);
+    font-variant-numeric: tabular-nums;
+    font-size: 38px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+}
+
+html[data-ui="ops"] .ops-role-super { --ops-role-tone: var(--ops-accent); }
+html[data-ui="ops"] .ops-role-station { --ops-role-tone: #45B9A2; }
+html[data-ui="ops"] .ops-role-author { --ops-role-tone: #E9A13B; }
+html[data-ui="ops"] .ops-role-user { --ops-role-tone: var(--ops-ink-3); }
+
+html[data-ui="ops"] .ops-index-nav {
+    display: flex;
+    flex-direction: column;
+}
+
+html[data-ui="ops"] .ops-index-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding: 9px 2px;
+    color: var(--ops-ink-2);
+    border-bottom: 1px solid var(--ops-line);
+    font-size: 13.5px;
+    line-height: 1.5;
+    text-decoration: none;
+    transition: color 140ms var(--ops-ease-out), background-color 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"] .ops-index-link:last-child { border-bottom: 0; }
+
+html[data-ui="ops"] .ops-index-link:hover {
+    color: var(--ops-ink);
+    background: #20262D;
+}
+
+html[data-ui="ops"] .ops-index-arrow {
+    color: var(--ops-ink-3);
+    font-family: var(--ops-mono);
+    font-size: 13px;
+    transition: color 140ms var(--ops-ease-out), transform 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"] .ops-index-arrow::after { content: "→"; }
+
+html[data-ui="ops"] .ops-index-link:hover .ops-index-arrow {
+    color: var(--ops-accent);
+    transform: translateX(2px);
+}
+
+/* 超管原有内联硬编码色收口后的语义类（仅 ops 作用域） */
+html[data-ui="ops"] .ops-text-ok { color: var(--ops-ok); }
+html[data-ui="ops"] .ops-text-warn { color: var(--ops-warn); }
+html[data-ui="ops"] .ops-text-danger { color: var(--ops-danger-link); }
+html[data-ui="ops"] .ops-text-info { color: var(--ops-info); }
+
+html[data-ui="ops"] .ops-soft-ok {
+    background: rgba(70, 197, 140, 0.10);
+    border-color: rgba(70, 197, 140, 0.26);
+    color: var(--ops-ok);
+}
+
+html[data-ui="ops"] .ops-soft-warn {
+    background: rgba(230, 180, 80, 0.10);
+    border-color: rgba(230, 180, 80, 0.28);
+    color: var(--ops-warn);
+}
+
+html[data-ui="ops"] .ops-soft-danger {
+    background: rgba(255, 93, 108, 0.10);
+    border-color: rgba(255, 93, 108, 0.28);
+    color: var(--ops-danger-link);
+}
+
+html[data-ui="ops"] .ops-soft-info {
+    background: rgba(127, 167, 255, 0.10);
+    border-color: rgba(127, 167, 255, 0.26);
+    color: var(--ops-info);
+}
+
+html[data-ui="ops"] .ops-outline-danger {
+    color: var(--ops-danger-link) !important;
+    border-color: rgba(255, 122, 132, 0.52) !important;
+}
+
+html[data-ui="ops"] .ops-outline-danger:hover {
+    color: var(--ops-danger-link-hover) !important;
+    background: rgba(255, 93, 108, 0.10);
+}
+
+html[data-ui="ops"] .ops-outline-warn {
+    color: var(--ops-warn) !important;
+    border-color: rgba(230, 180, 80, 0.50) !important;
+}
+
+html[data-ui="ops"] .ops-outline-warn:hover {
+    color: #F7CC82 !important;
+    background: rgba(230, 180, 80, 0.10);
+}
+
+/* 其它超管高频组件的深色收口 */
+html[data-ui="ops"] .role-badge {
+    padding: 2px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+}
+
+html[data-ui="ops"] .role-super_admin {
+    background: rgba(124, 147, 255, 0.10);
+    border-color: rgba(124, 147, 255, 0.28);
+    color: var(--ops-accent);
+}
+
+html[data-ui="ops"] .role-station_admin {
+    background: rgba(69, 185, 162, 0.10);
+    border-color: rgba(69, 185, 162, 0.26);
+    color: #45B9A2;
+}
+
+html[data-ui="ops"] .role-author {
+    background: rgba(233, 161, 59, 0.10);
+    border-color: rgba(233, 161, 59, 0.26);
+    color: #E9A13B;
+}
+
+html[data-ui="ops"] .role-user {
+    background: #20262D;
+    border-color: var(--ops-line);
+    color: var(--ops-ink-2);
+}
+
+html[data-ui="ops"] .chain-valid {
+    background: rgba(70, 197, 140, 0.10);
+    border-color: rgba(70, 197, 140, 0.26);
+    color: var(--ops-ok);
+}
+
+html[data-ui="ops"] .chain-invalid {
+    background: rgba(255, 93, 108, 0.10);
+    border-color: rgba(255, 93, 108, 0.28);
+    color: var(--ops-danger-link);
+}
+
+html[data-ui="ops"] .channel-tab {
+    background: var(--ops-raised);
+    border: 1px solid var(--ops-line);
+    border-radius: var(--ops-radius-control);
+    color: var(--ops-ink-2);
+    transition: border-color 140ms var(--ops-ease-out), background-color 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"] .channel-tab.active {
+    background: var(--ops-hover);
+    border-color: var(--ops-accent);
+    color: var(--ops-ink);
+}
+
+html[data-ui="ops"] .channel-tab:hover:not(.active) {
+    border-color: var(--ops-control-border-hover);
+}
+
+@media (max-width: 1100px) {
+    html[data-ui="ops"] .ops-overview-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    html[data-ui="ops"] .ops-status-band {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    html[data-ui="ops"] .ops-status-cell {
+        min-width: 0;
+        padding: 12px 14px;
+        border-right: 1px solid var(--ops-line);
+        border-bottom: 1px solid var(--ops-line);
+    }
+
+    html[data-ui="ops"] .ops-status-cell:nth-child(2) { border-right: 0; }
+
+    html[data-ui="ops"] .ops-status-switches {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        padding: 12px 14px;
+    }
+
+    html[data-ui="ops"] .ops-switch-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+    }
+
+    html[data-ui="ops"] .ops-role-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    html[data-ui="ops"] .ops-panel {
+        padding: 18px 16px 14px;
+    }
+
+    html[data-ui="ops"] .ops-role-count {
+        font-size: 36px;
+    }
+
+    html[data-ui="ops"] .ops-index-link {
+        min-height: 46px;
     }
 }

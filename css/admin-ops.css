@@ -1815,3 +1815,248 @@ html[data-ui="ops"] .ops-user-create-form .form-label {
 html[data-ui="ops"] .sidebar-nav {
     min-height: 0;
 }
+
+/* ============================================================
+   切片4：sc.php 编辑器（data-admin=station + data-page=editor）
+   ============================================================ */
+html[data-ui="ops"][data-page="editor"] .ops-doc-list-card {
+    margin-bottom: 16px;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-doc-list-card .card-title {
+    margin-bottom: 12px;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-upload-card {
+    padding: 20px 22px 18px;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-upload-card .card-title {
+    margin-bottom: 12px;
+}
+
+html[data-ui="ops"][data-page="editor"] .method-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 4px;
+    background: var(--ops-surface);
+    border: 1px solid var(--ops-line);
+    border-radius: var(--ops-radius-card);
+}
+
+html[data-ui="ops"][data-page="editor"] .method-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ops-ink-2);
+    font-family: var(--ops-font);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color 140ms var(--ops-ease-out), border-color 140ms var(--ops-ease-out), color 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"][data-page="editor"] .method-tab:hover {
+    color: var(--ops-ink);
+    background: #1D2227;
+}
+
+html[data-ui="ops"][data-page="editor"] .method-tab.active {
+    color: var(--ops-ink);
+    background: var(--ops-hover);
+    border-color: var(--ops-accent);
+}
+
+html[data-ui="ops"][data-page="editor"] .method-panel[hidden] {
+    display: none;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone {
+    padding: 18px 14px;
+    background: rgba(13, 15, 17, 0.24);
+    border: 1px dashed var(--ops-line-strong);
+    border-radius: var(--ops-radius-card);
+    transition: border-color 140ms var(--ops-ease-out), background-color 140ms var(--ops-ease-out);
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone:hover,
+html[data-ui="ops"][data-page="editor"] .upload-zone.dragover {
+    border-color: var(--ops-accent);
+    background: #171B1F;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone:focus-within {
+    outline: 2px solid var(--ops-accent);
+    outline-offset: 2px;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone-icon {
+    margin-bottom: 6px;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone-icon svg {
+    width: 26px;
+    height: 26px;
+    stroke: var(--ops-accent);
+    fill: none;
+    stroke-width: 1.5;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone-text {
+    margin-bottom: 2px;
+    color: var(--ops-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+html[data-ui="ops"][data-page="editor"] .upload-zone-hint {
+    color: var(--ops-ink-3);
+    font-size: 12px;
+}
+
+html[data-ui="ops"][data-page="editor"] .file-info {
+    padding: 9px 12px;
+    background: var(--ops-raised);
+    border: 1px solid var(--ops-line);
+    border-radius: var(--ops-radius-control);
+    color: var(--ops-ink-2);
+    font-size: 12.5px;
+}
+
+html[data-ui="ops"][data-page="editor"] .file-info-remove {
+    width: 24px;
+    height: 24px;
+    background: #20262D;
+    border: 1px solid var(--ops-line);
+    border-radius: 5px;
+    color: var(--ops-ink-2);
+}
+
+html[data-ui="ops"][data-page="editor"] .file-info-remove:hover {
+    color: var(--ops-danger-link);
+    border-color: rgba(255, 93, 108, 0.4);
+}
+
+html[data-ui="ops"][data-page="editor"] .md-preview-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+html[data-ui="ops"][data-page="editor"] .editor-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-progress-track {
+    height: 6px;
+    margin: 4px 0 8px;
+    overflow: hidden;
+    background: var(--ops-line-strong);
+    border-radius: 999px;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-progress-bar {
+    width: 0;
+    height: 100%;
+    background: var(--ops-accent);
+    border-radius: 999px;
+    transition: width 0.2s ease-out;
+}
+
+html[data-ui="ops"][data-page="editor"] .status-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 5px;
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    vertical-align: 1px;
+    white-space: nowrap;
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-status-draft {
+    color: var(--ops-warn);
+    background: rgba(230, 180, 80, 0.10);
+    border-color: rgba(230, 180, 80, 0.25);
+}
+
+html[data-ui="ops"][data-page="editor"] .ops-status-scheduled {
+    color: var(--ops-info);
+    background: rgba(127, 167, 255, 0.10);
+    border-color: rgba(127, 167, 255, 0.25);
+}
+
+html[data-ui="ops"][data-page="editor"] .pin-btn.pinned {
+    color: var(--ops-accent) !important;
+    font-weight: 600;
+}
+
+/* sc 文档列表：固定列宽、首列长标题省略、状态/操作列不挤压。 */
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide {
+    table-layout: fixed;
+}
+
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide th:nth-child(2),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(2) {
+    width: 70px;
+}
+
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide th:nth-child(3),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(3) {
+    width: 96px;
+}
+
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide th:nth-child(4),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide th:nth-child(5),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide th:nth-child(6),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(4),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(5),
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(6) {
+    width: 86px;
+}
+
+html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-child(1) {
+    overflow: hidden;
+    color: var(--ops-ink);
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* 390：文档列表保持旧版表内横滚（.table-wrap overflow-x:auto），页面本身不溢出。 */
+@media (max-width: 768px) {
+    html[data-ui="ops"][data-page="editor"] .ops-upload-card {
+        padding: 18px 16px 16px;
+    }
+
+    html[data-ui="ops"][data-page="editor"] .method-tab {
+        font-size: 12.5px;
+        min-height: 42px;
+    }
+
+    html[data-ui="ops"][data-page="editor"] .upload-zone {
+        padding: 16px 12px;
+    }
+}
+
+@media (max-width: 480px) {
+    html[data-ui="ops"][data-page="editor"] .method-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

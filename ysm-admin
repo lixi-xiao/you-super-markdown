@@ -136,10 +136,10 @@ post_update_finish() {
         fi
     done
     # v3.3.14：自更新场景（运行中的脚本被覆盖）下 [4.9/6] 自动补装可能未执行，给出一键命令兜底提示
-    # v4.6.0：同时检测 ffmpeg（背景音乐转码依赖）
-    if ! php -m 2>/dev/null | grep -qi '^gd$' || ! command -v ffmpeg >/dev/null 2>&1; then
+    # v4.6.0：同时检测 ffmpeg（背景音乐转码依赖）；v6.4.8：再检测 python3-inotify（守护进程秒级监控依赖）
+    if ! php -m 2>/dev/null | grep -qi '^gd$' || ! command -v ffmpeg >/dev/null 2>&1 || ! python3 -c 'import inotify.adapters' >/dev/null 2>&1; then
         echo ""
-        echo "  提示：未检测到全部功能依赖（php-gd/ffmpeg），运行 sudo ysm-admin deps 一键补装"
+        echo "  提示：未检测到全部功能依赖（php-gd/ffmpeg/python3-inotify），运行 sudo ysm-admin deps 一键补装"
     fi
     # v3.1.0：更新完成自动发送通知邮件到管理员（失败不阻断）
     # v3.1.7：邮件正文附带本次更新内容（changelog），管理者无需再翻公告即可知道本次改了什么
@@ -173,8 +173,9 @@ $CL_TEXT"
 # 无需再改更新路径 / ysm-admin 代码。内置兜底清单兼容旧包（无 deps 字段）。
 # 依赖安装失败 → 中断更新并自动回滚（保证功能完整）。
 # v4.6.0：兜底清单补 ffmpeg（背景音乐转码依赖，与 ysm-install.sh 全新安装一致）
+# v6.4.8：兜底清单补 python3-inotify（守护进程实时文件监控依赖；缺失时会静默降级为 5 秒轮询）
 # ============================================================
-REQUIRED_DEPS_FALLBACK="php-gd php-opcache ffmpeg"
+REQUIRED_DEPS_FALLBACK="php-gd php-opcache ffmpeg python3-inotify"
 
 # 读取更新包 version.json 声明的依赖（无 deps 字段 / 旧包返回空）
 pkg_declared_deps() {
@@ -200,6 +201,8 @@ dep_ready() {
             php -m 2>/dev/null | grep -qi 'Zend OPcache'
             ;;
         ffmpeg)  command -v ffmpeg >/dev/null 2>&1 ;;
+        # v6.4.8：守护进程秒级监控依赖（检测 Python 模块实际可导入，而非命令存在性）
+        python3-inotify) python3 -c 'import inotify.adapters' >/dev/null 2>&1 ;;
         *)       command -v "$1" >/dev/null 2>&1 ;;
     esac
     return $?
@@ -272,6 +275,26 @@ install_one_dep() {
                     return 1
                     ;;
             esac
+            ;;
+        # v6.4.8：守护进程实时文件监控依赖（系统包优先，PEP 668 环境回退 pip 允许系统级写入）
+        python3-inotify)
+            case "$os_id" in
+                ubuntu|debian)
+                    apt-get install -y python3-inotify >/dev/null 2>&1 || true
+                    ;;
+                centos|rhel|fedora|almalinux|rocky|ol)
+                    yum install -y python3-inotify >/dev/null 2>&1 || dnf install -y python3-inotify >/dev/null 2>&1 || true
+                    ;;
+            esac
+            if ! python3 -c 'import inotify.adapters' >/dev/null 2>&1; then
+                python3 -m pip install --break-system-packages inotify >/dev/null 2>&1 || pip3 install inotify >/dev/null 2>&1 || true
+            fi
+            if ! python3 -c 'import inotify.adapters' >/dev/null 2>&1; then
+                echo "  [环境] 警告：python3-inotify 安装失败（守护进程将降级为 5 秒轮询模式）"
+                return 1
+            fi
+            # 守护进程只在启动时探测 inotify：已运行时立即重启以切换模式（更新通道中守护处于停止态，try-restart 为无操作）
+            systemctl try-restart ysm-guard >/dev/null 2>&1 || true
             ;;
         *)
             echo "  [环境] 未知依赖 $name，跳过"

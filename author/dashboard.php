@@ -177,7 +177,7 @@ if (is_dir($articlesDir)) {
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="author">
 <head>
-<script nonce="<?= ysmCspNonceValue() ?>" src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>"></script>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">

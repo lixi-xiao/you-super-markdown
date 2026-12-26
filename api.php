@@ -118,23 +118,6 @@ function fetchCommentTree($article, $sanitize = false) {
     $rows = db_all('SELECT * FROM comments WHERE article = ? ORDER BY rowid', [$article]);
     return assembleCommentTree($rows, $sanitize);
 }
-function persistCommentTree($article, $comments) {
-    $flat = [];
-    flattenCommentRows($comments, $article, null, $flat);
-    $pdo = db();
-    $pdo->beginTransaction();
-    try {
-        db_exec('DELETE FROM comments WHERE article = ?', [$article]);
-        $st = $pdo->prepare('INSERT INTO comments (id, article, parent_id, user_id, account, nickname, avatar, signature, content, likes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
-        foreach ($flat as $r) {
-            $st->execute([$r['id'], $r['article'], $r['parent_id'], $r['user_id'], $r['account'], $r['nickname'], $r['avatar'], $r['signature'], $r['content'], $r['likes'], $r['created_at']]);
-        }
-        $pdo->commit();
-    } catch (Exception $e) {
-        $pdo->rollBack();
-        throw $e;
-    }
-}
 function currentSessionUser() { return empty($_SESSION['cmt_user']) ? null : $_SESSION['cmt_user']; }
 function verifySessionUser() {
     if (empty($_SESSION['cmt_user'])) return null;
@@ -338,12 +321,8 @@ if ($action === 'update_email' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (email_exists($email)) sendJson(['success' => false, 'error' => tn('api.911')], 409);
     [$ok, $verr] = email_code_verify($email, $code, 'email_change');
     if (!$ok) sendJson(['success' => false, 'error' => $verr], 400);
-    $users = fetchAllUsers();
-    foreach ($users as &$usr) {
-        if ($usr['id'] === $u['id']) { $usr['email'] = $email; break; }
-    }
-    unset($usr);
-    replaceAllUsers($users);
+    // v6.4.9：行级更新（仅本用户 email 一列），不再整表重写。
+    ysmUserUpdate((string)$u['id'], ['email' => $email]);
     $_SESSION['cmt_user']['email'] = $email;
     auditLog('email_change', $u['id'], '更换绑定邮箱为 ' . $email);
     sendJson(['success' => true, 'email' => $email]);
@@ -367,6 +346,8 @@ if ($action === 'article_image_upload' && $_SERVER['REQUEST_METHOD'] === 'POST')
     // 写作者与站长均可上传文章配图
     if (!checkRole(ROLE_AUTHOR)) sendJson(['success' => false, 'error' => tn('api.906')], 403);
     if (!checkCsrfToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) sendJson(['success' => false, 'error' => tn('api.901'), 'error_code' => 'csrf'], 403);
+    // v6.4.9：后台写接口统一补环境/token_version 校验（sc.php 上传请求已带 X-Fp/X-FpS）
+    if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
     $file = $_FILES['image'] ?? null;
     if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         sendJson(['success' => false, 'error' => tn('api.912')], 400);
@@ -399,6 +380,8 @@ if ($action === 'article_image_upload' && $_SERVER['REQUEST_METHOD'] === 'POST')
 if ($action === 'article_video_upload' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!checkRole(ROLE_AUTHOR)) sendJson(['success' => false, 'error' => tn('api.906')], 403);
     if (!checkCsrfToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) sendJson(['success' => false, 'error' => tn('api.901'), 'error_code' => 'csrf'], 403);
+    // v6.4.9：后台写接口统一补环境/token_version 校验（sc.php 上传请求已带 X-Fp/X-FpS）
+    if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
     $file = $_FILES['video'] ?? null;
     if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         sendJson(['success' => false, 'error' => tn('api.912')], 400);
@@ -481,11 +464,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'register') {
         [$mailOk, $mailErr] = email_code_verify($mailBox, $otp, 'register');
         if (!$mailOk) sendJson(['success' => false, 'error' => $mailErr], 400);
     }
-    $roster = fetchAllUsers();
-    foreach ($roster as $candidate) {
-        if (ysmUsernameNormalize($candidate['username'] ?? '') === $username) sendJson(['success' => false, 'error' => tn('api.925')], 409);
-        if (($candidate['account'] ?? '') === $username) sendJson(['success' => false, 'error' => tn('api.925')], 409);
-    }
     $avatarLink = ysmAvatarUrl($username, 100);
     $fresh = [
         'id' => genId(), 'account' => $username, 'username' => $username, 'nickname' => $displayName,
@@ -494,8 +472,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'register') {
         'avatar' => $avatarLink, 'signature' => '', 'role' => 'user',
         'created' => date('Y-m-d H:i:s'), 'home_font' => '', 'home_lang' => ''
     ];
-    $roster[] = $fresh;
-    replaceAllUsers($roster);
+    // v6.4.9：原子注册——BEGIN IMMEDIATE 内复查用户名并只 INSERT 新行。
+    // 旧写法取全量快照后整表 DELETE+重插，会把并发注册的其他用户覆盖丢失。
+    $pdo = db();
+    $pdo->exec('BEGIN IMMEDIATE');
+    foreach (fetchAllUsers() as $candidate) {
+        if (ysmUsernameNormalize($candidate['username'] ?? '') === $username || ($candidate['account'] ?? '') === $username) {
+            $pdo->exec('ROLLBACK');
+            sendJson(['success' => false, 'error' => tn('api.925')], 409);
+        }
+    }
+    try {
+        ysmUserInsert($fresh);
+        $pdo->exec('COMMIT');
+    } catch (Throwable $e) {
+        try { $pdo->exec('ROLLBACK'); } catch (Throwable $__e) {}
+        sendJson(['success' => false, 'error' => tn('api.925')], 409);
+    }
     db_rate_add('reg_rates', $ipAddr, $fpToken);
     session_regenerate_id(true);
     // v4.5.0：注册即绑定环境指纹 + token_version（并发踢旧）+ 签发 refresh token
@@ -712,11 +705,8 @@ if ($action === 'password_reset' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $vp = validatePassword($newPw);
         if ($vp !== true) sendJson(['success' => false, 'error' => $vp], 400);
         $newHash = password_hash($newPw, PASSWORD_DEFAULT);
-        $updated = false;
-        foreach ($users as &$uu) { if ($uu['id'] === $target['id']) { $uu['password'] = $newHash; $updated = true; break; } }
-        unset($uu);
-        if (!$updated) sendJson(['success' => false, 'error' => tn('api.939')], 400);
-        replaceAllUsers($users);
+        // v6.4.9：只更新目标用户的 password 列。
+        if (ysmUserUpdate((string)$target['id'], ['password' => $newHash]) < 1) sendJson(['success' => false, 'error' => tn('api.939')], 400);
         db_exec('DELETE FROM login_fails WHERE acc = ?', ['rst:' . strtolower($account)]); // 重置成功清除失败计数
         // 密码已变：tv+1 踢全部旧会话 + 吊销 refresh token
         bumpUserTV($target['id']);
@@ -833,6 +823,20 @@ function linksRequireStationAdmin() {
     $actor = checkRole(ROLE_STATION_ADMIN);
     if (!$actor) sendJson(['success' => false, 'error' => tn('api.906')], 403);
     if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
+    return $actor;
+}
+// v6.4.9：超管 API 写入口统一守卫——会话角色 + 环境/token_version + JWT 到期/吊销校验。
+// 此前 admin_setup / bg_upload / bg_config 只比角色，超管 JWT 过期后仍可用旧会话直接调用。
+function ysmRequireSuperAdminApi() {
+    $actor = verifySessionUser();
+    if (!$actor || ($actor['role'] ?? '') !== ROLE_SUPER_ADMIN) {
+        logAbnormal(getClientIP(), '越权尝试访问超管 API');
+        sendJson(['success' => false, 'error' => tn('api.906')], 403);
+    }
+    if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
+    if (!validateJWT($_SESSION['cmt_user']['jwt'] ?? '')) {
+        sendJson(['success' => false, 'error' => tn('api.909'), 'error_code' => 'jwt_expired'], 401);
+    }
     return $actor;
 }
 // GET links_meta：录入辅助——抓取站点信息预填
@@ -1127,18 +1131,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'update_profile') {
         $validLangs = function_exists('ysmSupportedLangs') ? array_keys(ysmSupportedLangs()) : ['zh-CN'];
         $newLang = in_array($l, $validLangs, true) ? $l : $newLang;
     }
-    $roster = fetchAllUsers();
-    foreach ($roster as &$entry) {
-        if ($entry['id'] === $actor['id']) {
-            $entry['nickname'] = $displayName;
-            $entry['signature'] = $motto;
-            $entry['home_font'] = $newFont;
-            $entry['home_lang'] = $newLang;
-            break;
-        }
-    }
-    unset($entry);
-    replaceAllUsers($roster);
+    // v6.4.9：只更新本人给定列（资料/偏好），不整表重写。
+    ysmUserUpdate((string)$actor['id'], ['nickname' => $displayName, 'signature' => $motto, 'home_font' => $newFont, 'home_lang' => $newLang]);
     $_SESSION['cmt_user']['nickname'] = $displayName;
     $_SESSION['cmt_user']['signature'] = $motto;
     $_SESSION['cmt_user']['home_font'] = $newFont;
@@ -1166,18 +1160,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'change_username') {
     if ($last && strtotime((string)$last['ts']) > time() - 86400) {
         sendJson(['success' => false, 'error' => tn('api.954')], 429);
     }
-    $roster = fetchAllUsers();
-    $old = '';
-    foreach ($roster as &$entry) {
-        if ($entry['id'] === $actor['id']) {
-            $old = (string)($entry['username'] ?? '');
-            $entry['username'] = $newName;
-            break;
-        }
-    }
-    unset($entry);
+    $__urow = db_one('SELECT username FROM users WHERE id = ?', [$actor['id']]);
+    $old = (string)($__urow['username'] ?? '');
     try {
-        replaceAllUsers($roster);
+        ysmUserUpdate((string)$actor['id'], ['username' => $newName]);
     } catch (Throwable $e) {
         sendJson(['success' => false, 'error' => tn('api.925')], 409);
     }
@@ -1186,8 +1172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'change_username') {
     sendJson(['success' => true, 'username' => $newName]);
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'admin_setup') {
-    $actor = verifySessionUser();
-    if (!$actor || ($actor['role'] ?? '') !== ROLE_SUPER_ADMIN) { logAbnormal(getClientIP(), '越权尝试修改站长信息'); sendJson(['success' => false, 'error' => tn('api.906')], 403); }
+    $actor = ysmRequireSuperAdminApi();
     $payload = json_decode(file_get_contents('php://input'), true);
     // v6.2.0：管理员登录标识改为用户名（兼容旧字段 account）
     $adminName = ysmUsernameNormalize($payload['username'] ?? ($payload['account'] ?? ''));
@@ -1204,19 +1189,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'admin_setup') {
     }
     $displayName = mb_substr($displayName, 0, 20, 'UTF-8');
     $avatarLink = ysmAvatarUrl($adminName, 100);
-    $roster = fetchAllUsers();
-    foreach ($roster as &$entry) {
-        if ($entry['id'] === $actor['id']) {
-            $entry['account'] = $adminName;
-            $entry['username'] = $adminName;
-            $entry['nickname'] = $displayName;
-            $entry['avatar'] = $avatarLink;
-            if ($secret) $entry['password'] = password_hash($secret, PASSWORD_DEFAULT);
-            break;
-        }
+    // v6.4.9：超管自身资料只更新本人行。
+    $__fields = ['account' => $adminName, 'username' => $adminName, 'nickname' => $displayName, 'avatar' => $avatarLink];
+    if ($secret) $__fields['password'] = password_hash($secret, PASSWORD_DEFAULT);
+    try {
+        ysmUserUpdate((string)$actor['id'], $__fields);
+    } catch (Throwable $e) {
+        sendJson(['success' => false, 'error' => tn('api.925')], 409);
     }
-    unset($entry);
-    replaceAllUsers($roster);
     $_SESSION['cmt_user']['account'] = $adminName;
     $_SESSION['cmt_user']['username'] = $adminName;
     $_SESSION['cmt_user']['nickname'] = $displayName;
@@ -1285,7 +1265,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'post') {
     if (isAnnouncementLinkedArticle($slug)) sendJson(['success' => false, 'error' => tn('api.963')], 403);
     if (empty($body)) sendJson(['success' => false, 'error' => tn('api.964')], 400);
     if (mb_strlen($body, 'UTF-8') > 1000) sendJson(['success' => false, 'error' => tn('api.965')], 400);
-    $thread = fetchCommentTree($slug);
     $roster = fetchAllUsers();
     $authorName = $actor['nickname'] ?? '用户';
     $authorMotto = '';
@@ -1305,8 +1284,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'post') {
         'avatar' => $authorAvatar, 'signature' => $authorMotto, 'content' => $body,
         'likes' => 0, 'replies' => [], 'created_at' => date('Y-m-d H:i:s')
     ];
-    $thread[] = $fresh;
-    persistCommentTree($slug, $thread);
+    // v6.4.9：只插入这一条根评论（parent_id 为空），不重写整篇文章评论。
+    ysmCommentInsert($fresh + ['article' => $slug, 'parent_id' => '']);
     // v4.0.0：评论邮件订阅通知（受 config comment_notify_enabled 控制，失败不阻断评论）
     notifyComment($slug, $authorName, $body);
     sendJson(['success' => true, 'comment' => $fresh]);
@@ -1354,7 +1333,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reply') {
     if (empty($slug) || empty($parentKey) || empty($body)) sendJson(['success' => false, 'error' => tn('api.970')], 400);
     if (isAnnouncementLinkedArticle($slug)) sendJson(['success' => false, 'error' => tn('api.963')], 403);
     if (mb_strlen($body, 'UTF-8') > 1000) sendJson(['success' => false, 'error' => tn('api.971')], 400);
-    $thread = fetchCommentTree($slug);
+    // v6.4.9：先确认被回复的评论确实属于本文章；不再读整树做“找到父节点再加子节点”的整树回写。
+    $__parent = ysmCommentRow($slug, $parentKey);
+    if (!$__parent) sendJson(['success' => false, 'error' => tn('api.972')], 404);
     $roster = fetchAllUsers();
     $authorName = $actor['nickname'] ?? '用户';
     $authorAvatar = $actor['avatar'] ?? '';
@@ -1372,32 +1353,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reply') {
         'avatar' => $authorAvatar, 'content' => $body,
         'likes' => 0, 'replies' => [], 'created_at' => date('Y-m-d H:i:s')
     ];
-    $inserted = false;
-    $parentName = ''; // v4.0.0：回复通知带出被回复者昵称
-    foreach ($thread as &$node) {
-        if ($node['id'] === $parentKey) {
-            if (!isset($node['replies'])) $node['replies'] = [];
-            $node['replies'][] = $answer;
-            $inserted = true;
-            $parentName = $node['nickname'] ?? '';
-            break;
-        }
-        if (!empty($node['replies'])) {
-            if (attachReplyTo($node['replies'], $parentKey, $answer)) {
-                $inserted = true;
-                $parentName = lookupReplyNickname($node['replies'], $parentKey) ?? ($node['nickname'] ?? '');
-                break;
-            }
-        }
-    }
-    unset($node);
-    if ($inserted) {
-        persistCommentTree($slug, $thread);
-        // v4.0.0：回复邮件订阅通知（受 config comment_notify_enabled 控制）
-        notifyComment($slug, $authorName, $body, true, $parentName);
-        sendJson(['success' => true]);
-    }
-    sendJson(['success' => false, 'error' => tn('api.972')], 404);
+    $parentName = (string)($__parent['nickname'] ?? ''); // v4.0.0：回复通知带出被回复者昵称
+    // v6.4.9：只 INSERT 这一条回复，绝不整树 DELETE+重插。
+    ysmCommentInsert($answer + ['article' => $slug, 'parent_id' => $parentKey]);
+    // v4.0.0：回复邮件订阅通知（受 config comment_notify_enabled 控制）
+    notifyComment($slug, $authorName, $body, true, $parentName);
+    sendJson(['success' => true]);
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'delete') {
     $actor = verifyHomeUser();
@@ -1414,34 +1375,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'delete') {
     $slug = trim($payload['article'] ?? '');
     $victimId = trim($payload['id'] ?? '');
     if (empty($slug) || empty($victimId)) sendJson(['success' => false, 'error' => tn('api.970')], 400);
-    $thread = fetchCommentTree($slug);
     $privileged = in_array(($actor['role'] ?? ''), [ROLE_SUPER_ADMIN, ROLE_STATION_ADMIN]);
-    $located = false;
-    foreach ($thread as $pos => $node) {
-        if ($node['id'] === $victimId && ($privileged || $node['user_id'] === $actor['id'])) {
-            array_splice($thread, $pos, 1);
-            $located = true;
-            break;
-        }
+    // v6.4.9：按 id 取目标评论做权限判断，只删除该节点及其后代（递归 CTE），不重写其他评论。
+    $__victim = ysmCommentRow($slug, $victimId);
+    if ($__victim && ($privileged || ($__victim['user_id'] ?? '') === $actor['id'])) {
+        ysmCommentDeleteSubtree($slug, $victimId);
+        sendJson(['success' => true]);
     }
-    if (!$located) {
-        foreach ($thread as &$node) {
-            if (!empty($node['replies'])) {
-                if (removeReplyFrom($node['replies'], $victimId, $actor['id'], $privileged)) {
-                    $located = true;
-                    break;
-                }
-            }
-        }
-        unset($node);
-    }
-    if ($located) { persistCommentTree($slug, $thread); sendJson(['success' => true]); }
     logAbnormal(getClientIP(), '越权尝试删除评论: ' . $victimId . ' (文章: ' . $slug . ')');
     sendJson(['success' => false, 'error' => tn('api.974')], 404);
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'bg_upload') {
-    $actor = verifySessionUser();
-    if (!$actor || ($actor['role'] ?? '') !== ROLE_SUPER_ADMIN) sendJson(['success' => false, 'error' => tn('api.906')], 403);
+    $actor = ysmRequireSuperAdminApi();
     if (!isset($_FILES['bg_image']) || $_FILES['bg_image']['error'] !== UPLOAD_ERR_OK) sendJson(['success' => false, 'error' => tn('api.975')], 400);
     $upload = $_FILES['bg_image'];
     $mimes = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
@@ -1468,8 +1413,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'bg_upload') {
     sendJson(['success' => false, 'error' => tn('api.978')], 500);
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'bg_config') {
-    $actor = verifySessionUser();
-    if (!$actor || ($actor['role'] ?? '') !== ROLE_SUPER_ADMIN) sendJson(['success' => false, 'error' => tn('api.906')], 403);
+    $actor = ysmRequireSuperAdminApi();
     $payload = json_decode(file_get_contents('php://input'), true);
     if (!$payload) sendJson(['success' => false, 'error' => tn('api.979')], 400);
     $settings = loadSiteConfig();

@@ -7,6 +7,8 @@ secureSessionStart();
 
 // v3.0.8 统一安全入口：扫描器 UA 黑名单检测（命中返回 403 + 记录 + 封禁来源 IP）
 runRequestSecurityCheck();
+// v6.4.9：严格 CSP（script-src nonce + strict-dynamic）
+ysmCspSendHeader();
 
 // 守护进程 MD5 校验钩子：每次请求检查 index.php 自身完整性
 $guardStateFile = '/opt/you-super-markdown/guard-state.json';
@@ -35,7 +37,8 @@ function sendJson($respData, $httpStatus = 200) {
 }
 
 // ===================== v5.0.0：社交分享卡片（Open Graph / Twitter Card，服务端渲染） =====================
-// 背景：微信/QQ 等抓取器只读服务端首屏 <head>、不执行 JS；本站文章由前端 fetch 渲染，故须在服务端
+// 背景：微信/QQ 等抓取器只读服务端首屏 <head>
+//       、不执行 JS；本站文章由前端 fetch 渲染，故须在服务端
 //       按请求类型输出 og/twitter 元数据，否则任何文章链接分享出去都只显示站点卡片。
 // 站点默认描述（站点模式回退文案，沿用既有静态文案）
 if (!defined('YSM_SHARE_SITE_DESC')) {
@@ -208,7 +211,8 @@ function ysmShareRenderMeta($m) {
  *  背景：ysmResolveShortParam() 按"文件名前缀"匹配；id 写错时无任何文件命中 → 页面被当作普通首页，
  *        OG 退回"站名 + 默认图"，分享出去只能看到站名，无法辨识（用户反馈的"卡片标题变成站名"）。
  *
- *  为什么选 HTTP 200 而非 404：分享卡片的抓取器（微信 / QQ 等）只读服务端首屏 <head>、不执行 JS；
+ *  为什么选 HTTP 200 而非 404：分享卡片的抓取器（微信 / QQ 等）只读服务端首屏 <head>
+、不执行 JS；
  *        返回 404 时多数抓取器会直接放弃渲染卡片，又退化成"没有卡片 / 站名"——与本次修复目标相悖。
  *        故返回 200 + 明确文案（og:title = "文档不存在"），同时加 noindex/nofollow 防被搜索引擎收录。
  *  仅"整页导航"（无 action）时调用；?file=、有效 ?p=、以及各接口（list/read/search/rss…）行为完全不变。
@@ -233,13 +237,15 @@ function ysmRenderShortNotFound($siteName, $siteConf = []) {
     ?><!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>" data-theme="light">
 <head>
+<?= ysmCspHeadAssets() ?>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <meta name="robots" content="noindex, nofollow">
     <title><?= $esc($shortTitle) ?> · <?= $esc($siteName) ?></title>
     <!-- v5.2.3：深色模式跟随系统（与主站 / 404 页一致，避免闪白） -->
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
         (function() {
             try {
                 var saved = localStorage.getItem('md-theme');
@@ -256,7 +262,7 @@ function ysmRenderShortNotFound($siteName, $siteConf = []) {
     <?php ysmShareRenderMeta($shareMeta); ?>
 </head>
 <body id="notFoundPage" data-bg-type="<?= $esc($bgType) ?>" data-bg-image="<?= $esc($bgImage) ?>" data-bg-api-url="<?= $esc($bgApi) ?>" data-bg-blur="<?= $esc($bgBlur) ?>" data-bg-blur-level="<?= $bgBlurLevel ?>" data-bg-card-opacity="<?= $bgCardOpacity ?>" style="padding-left:0">
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
     // v5.2.3：背景应用（本页不加载 main.js，逻辑与 404.php 内联脚本一致）
     (function() {
         var body = document.body;
@@ -433,7 +439,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 友链审核页给友好页而不是裸 JSON
         if ($action === 'link_review') {
             header('Content-Type: text/html; charset=utf-8');
-            echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
+            echo '<!DOCTYPE html><html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
                 . htmlspecialchars(t('links.apply_title')) . '</title></head><body style="font:15px/1.7 -apple-system,sans-serif;padding:32px;text-align:center">'
                 . '<p>' . htmlspecialchars(t('links.review_csrf')) . '</p><p><a href="/">' . htmlspecialchars(t('links.review_back')) . '</a></p></body></html>';
             exit;
@@ -444,6 +451,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if ('pin' === $action) {
     if (!isStationAdmin()) { logUnauthorized('越权尝试置顶文章', true); sendJson(['success' => false, 'error' => tn('api.906')], 403); }
+    if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
     header('Content-Type: application/json; charset=utf-8'); $targetFile = basename($_POST['file'] ?? '');
     if (empty($targetFile)) { echo json_encode(['success' => false]); exit; }
     $pinList = getPinnedList();
@@ -455,6 +463,7 @@ if ('pin' === $action) {
 }
 if ('unpin' === $action) {
     if (!isStationAdmin()) { logUnauthorized('越权尝试取消置顶文章', true); sendJson(['success' => false, 'error' => tn('api.906')], 403); }
+    if (!requireSessionEnv()) sendJson(['success' => false, 'error' => tn('api.909'), 'env_invalid' => true], 401);
     header('Content-Type: application/json; charset=utf-8'); $targetFile = basename($_POST['file'] ?? '');
     if (empty($targetFile)) { echo json_encode(['success' => false]); exit; }
     $pinList = getPinnedList();
@@ -677,7 +686,8 @@ if ($action === 'read') {
         $shareCtx = ysmShareContext();
         $readTarget = ysmShareUrl($filename);
         header('Content-Type: text/html; charset=utf-8');
-        echo "<!doctype html>\n<html lang=\"" . htmlspecialchars(ysmLocale(), ENT_QUOTES, 'UTF-8') . "\">\n<head>\n";
+        echo "<!doctype html>\n<html lang=\"" . htmlspecialchars(ysmLocale(), ENT_QUOTES, 'UTF-8') . "\">\n<head>
+\n";
         echo '<meta charset="utf-8">' . "\n";
         echo '<title>' . htmlspecialchars($shareCtx['title'], ENT_QUOTES, 'UTF-8') . "</title>\n";
         ysmShareRenderMeta($shareCtx);
@@ -1009,6 +1019,8 @@ if ($action === 'link_review') {
     ?><!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>" data-theme="light">
 <head>
+<?= ysmCspHeadAssets() ?>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= t('links.apply_title') ?> - <?= htmlspecialchars($__siteTitle) ?></title>
@@ -1106,13 +1118,15 @@ if ($action === 'rss_guide') {
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>" data-theme="light">
 <head>
+<?= ysmCspHeadAssets() ?>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
 <title><?= t('rss.guide_title', ['site' => $siteHeading]) ?></title>
 <!-- v5.0.0：RSS 指引页站点级分享卡片（爬虫只读 head、不执行 JS） -->
 <?php ysmShareRenderMeta(ysmShareContext()); ?>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 (function() {
     try {
         var saved = localStorage.getItem('md-theme');
@@ -1151,7 +1165,7 @@ if ($action === 'rss_guide') {
         <p><?= t('home.005', ['n' => intval($feedCount)]) ?></p>
         <div class="rss-guide-url">
             <input type="text" readonly value="<?= htmlspecialchars($rssAbs) ?>" id="rssGuideUrl">
-            <button class="btn btn-primary" type="button" onclick="var i=document.getElementById('rssGuideUrl'); i.select(); try{document.execCommand('copy');}catch(e){}; this.textContent='<?= t('home.006') ?>'; setTimeout(()=>this.textContent='<?= t('home.007') ?>',1600);"><?= t('home.007') ?></button>
+            <button class="btn btn-primary" type="button" data-ysm-click="rssCopy" data-ysm-copied="<?= htmlspecialchars(t('home.006'), ENT_QUOTES) ?>" data-ysm-reset="<?= htmlspecialchars(t('home.007'), ENT_QUOTES) ?>"><?= t('home.007') ?></button>
         </div>
         <ol class="rss-guide-list">
             <li><?= t('home.008') ?></li>
@@ -1163,8 +1177,8 @@ if ($action === 'rss_guide') {
     </div>
 </div>
 <!-- v6.0.0：i18n 运行时文案接入 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
 </body>
 </html>
     <?php
@@ -1174,12 +1188,14 @@ if ($action === 'rss_guide') {
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>" data-theme="light">
 <head>
+<?= ysmCspHeadAssets() ?>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <meta name="csrf-token" content="<?= htmlspecialchars(generateCsrfToken()) ?>">
     <!-- v4.0.0：深色模式跟随系统——在 CSS 加载前同步设置 data-theme，避免闪白 -->
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
         (function() {
             try {
                 var saved = localStorage.getItem('md-theme');
@@ -1198,13 +1214,14 @@ if ($action === 'rss_guide') {
     <?php ysmShareRenderMeta($__ysmCtx); ?>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📝</text></svg>" type="image/svg+xml">
     <meta name="description" content="<?= htmlspecialchars(t('site.desc')) ?>">
-    <!-- v4.2.2：mermaid 3.3MB 不再放 <head> 阻塞首屏（render-blocking），改为正文/公告出现 ```mermaid 时按需动态加载（见 js/main.js ensureMermaid）；marked/highlight/qrcode 加 defer 不阻塞首屏渲染 -->
+    <!-- v4.2.2：mermaid 3.3MB 不再放 <head>
+ 阻塞首屏（render-blocking），改为正文/公告出现 ```mermaid 时按需动态加载（见 js/main.js ensureMermaid）；marked/highlight/qrcode 加 defer 不阻塞首屏渲染 -->
     <!-- v4.6.1：前端库本地化（marked/highlight/qrcode）——大陆网络 jsdelivr 加载失败导致 marked 缺失、
          文章只能纯文本 fallback；改为同源本地文件稳定加载。mermaid 仍按需加载（见 js/main.js ensureMermaid） -->
-    <script src="vendor/marked.min.js" defer></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="vendor/marked.min.js" defer></script>
     <link rel="stylesheet" href="vendor/highlight-atom-one-light.min.css" id="hljsTheme">
-    <script src="vendor/highlight.min.js" defer></script>
-    <script src="vendor/qrcode.min.js" defer></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="vendor/highlight.min.js" defer></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="vendor/qrcode.min.js" defer></script>
     <!-- v5.1.0 P2-1：Tailwind 外壳样式（先于 style.css 加载，旧样式仍作兜底覆盖） -->
     <link rel="stylesheet" href="/css/tw.min.css?v=<?= @filemtime(__DIR__ . '/css/tw.min.css') ?>">
     <link rel="stylesheet" href="css/style.css?v=<?= filemtime(__DIR__ . '/css/style.css') ?>">
@@ -1249,7 +1266,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
         <button class="icon-btn" id="btnToc" title="<?= t('home.017') ?>"><svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
         <button class="icon-btn" id="btnFont" title="<?= t('home.018') ?>"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg></button>
         <button class="icon-btn" id="btnThemeToggle" title="<?= t('home.019') ?>"><svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
-        <button class="icon-btn" id="btnKbdHelp" title="<?= t('home.020') ?>" onclick="toggleKbdHelp()"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="10"/><line x1="10" y1="10" x2="10" y2="10"/><line x1="14" y1="10" x2="14" y2="10"/><line x1="18" y1="10" x2="18" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg></button>
+        <button class="icon-btn" id="btnKbdHelp" title="<?= t('home.020') ?>" data-ysm-click="toggleKbdHelp"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="10"/><line x1="10" y1="10" x2="10" y2="10"/><line x1="14" y1="10" x2="14" y2="10"/><line x1="18" y1="10" x2="18" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg></button>
         <button class="icon-btn" id="btnColor" title="<?= t('home.021') ?>"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 0 1 0 20 4 4 0 0 1-4-4v-2a2 2 0 0 0-2-2H4a2 2 0 0 1-2-2 10 10 0 0 1 10-10z"/><circle cx="8" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="14" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="10" r="1.5" fill="currentColor" stroke="none"/><circle cx="8" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg></button>
         <!-- v6.0.0：i18n 语言切换器（自动发现 lang/ 下语言；切换写 Cookie + 刷新） -->
         <button class="icon-btn" id="btnLang" title="<?= t('home.022') ?>"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
@@ -1282,7 +1299,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
 <div class="lang-dropdown" id="langDropdown" style="display:none;">
     <div class="lang-dropdown-title"><?= t('home.022') ?></div>
     <?php $__ysmCurLang = ysmLocale(); foreach (ysmSupportedLangs() as $lc => $info): ?>
-    <a class="lang-option<?= $lc === $__ysmCurLang ? ' active' : '' ?>" data-lang="<?= htmlspecialchars($lc) ?>" href="#" onclick="event.preventDefault();ysmSetLang('<?= htmlspecialchars($lc) ?>');"><?= htmlspecialchars($info['name']) ?></a>
+    <a class="lang-option<?= $lc === $__ysmCurLang ? ' active' : '' ?>" data-lang="<?= htmlspecialchars($lc) ?>" href="#" data-ysm-click="setLang" data-ysm-args='["<?= htmlspecialchars($lc) ?>"]'><?= htmlspecialchars($info['name']) ?></a>
     <?php endforeach; ?>
 </div>
 <!-- 用户下拉菜单 -->
@@ -1322,7 +1339,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
             <span class="sidebar-count" id="sidebarCount">0</span>
-            <button class="icon-btn" onclick="toggleSidebar()" title="<?= t('home.030') ?>" style="width:28px;height:28px;"><svg viewBox="0 0 24 24" width="16" height="16"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button>
+            <button class="icon-btn" data-ysm-click="toggleSidebar" title="<?= t('home.030') ?>" style="width:28px;height:28px;"><svg viewBox="0 0 24 24" width="16" height="16"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg></button>
         </div>
     </div>
     <div class="sidebar-search">
@@ -1338,7 +1355,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
     <div class="sidebar-toc-list" id="sidebarTocList"></div>
 </div>
 <!-- v2.6.5 修复：折叠按钮在 sidebar 内部，收起后无恢复入口；此按钮独立于 sidebar 外，收起时可见 -->
-<button class="sidebar-restore-btn" id="sidebarRestoreBtn" onclick="toggleSidebar()" title="<?= t('home.032') ?>" style="display:none" aria-label="<?= t('home.033') ?>">
+<button class="sidebar-restore-btn" id="sidebarRestoreBtn" data-ysm-click="toggleSidebar" title="<?= t('home.032') ?>" style="display:none" aria-label="<?= t('home.033') ?>">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
 </button>
 <div class="dropdown-panel" id="searchPanel">
@@ -1405,7 +1422,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
     <!-- v6.3.0：友站独立页（手机端从「应用」面板进入；桌面无入口但 #links 深链仍可用） -->
     <div class="links-view" id="linksView"<?= $__showLinks ? '' : ' style="display:none"' ?>>
         <div class="links-top">
-            <button type="button" class="links-back-btn" onclick="ysmCloseLinks()" aria-label="<?= t('home.043') ?>">
+            <button type="button" class="links-back-btn" data-ysm-click="ysmCloseLinks" aria-label="<?= t('home.043') ?>">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
             <h2 class="links-title"><?= t('home.013') ?></h2>
@@ -1452,7 +1469,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
         <div class="links-empty" id="linksEmpty" style="display:none">
             <div class="links-empty-ic"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
             <div class="links-empty-text"><?= t('home.045') ?></div>
-            <button type="button" class="btn btn-outline" onclick="ysmCloseLinks()"><?= t('home.046') ?></button>
+            <button type="button" class="btn btn-outline" data-ysm-click="ysmCloseLinks"><?= t('home.046') ?></button>
         </div>
     </div>
     <div class="reading-view" id="readingView">
@@ -1742,7 +1759,7 @@ if ($bgApi !== '') $bgApi .= (strpos($bgApi, '?') !== false ? '&' : '?') . '_t='
         </div>
     </div>
 </div>
-<script>window.YSM_SITE_TITLE = <?= json_encode($siteHeading, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+<script nonce="<?= ysmCspNonceValue() ?>">window.YSM_SITE_TITLE = <?= json_encode($siteHeading, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 window.YSM_FILE = <?= json_encode($_GET['file'] ?? '', JSON_UNESCAPED_UNICODE) ?>;
 // v6.1.0：登录态标记（语言/字体偏好写账号时需要；此前未定义导致偏好从未同步到账号）
 window.YSM_LOGGED_IN = <?= !empty($_SESSION['cmt_user']['id']) ? 'true' : 'false' ?>;
@@ -1807,7 +1824,7 @@ window.ysmOpenLinks = function(fromHistory){
             var host = '';
             try { host = esc(new URL(x.url).host); } catch (e) { host = ''; }
             var favHtml = fav
-                ? '<img class="link-fav" src="' + fav + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+                ? '<img class="link-fav" src="' + fav + '" alt="" loading="lazy" data-ysm-error="hide">'
                 : '<span class="link-fav link-fav-ph">' + (name.charAt(0).toUpperCase() || '🔗') + '</span>';
             return '<a class="link-card" href="' + url + '" target="_blank" rel="noopener nofollow">' + favHtml +
                    '<span class="link-body"><span class="link-name">' + name + '</span>' +
@@ -1879,7 +1896,7 @@ document.addEventListener('keydown', function(e){
         list.innerHTML = shown.map(function(x){
             var name = esc(x.site_name), url = esc(x.url), desc = esc(x.desc), fav = esc(x.favicon);
             var favHtml = fav
-                ? '<img class="home-link-fav" src="' + fav + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+                ? '<img class="home-link-fav" src="' + fav + '" alt="" loading="lazy" data-ysm-error="hide">'
                 : '<span class="home-link-fav">' + (name.charAt(0).toUpperCase() || '🔗') + '</span>';
             if (rows) {
                 return '<a class="home-link-row" href="' + url + '" target="_blank" rel="noopener nofollow">' + favHtml +
@@ -1915,13 +1932,13 @@ document.addEventListener('click', function(e){
     if (!isOpt) langMenu.style.display = 'none';
 });</script>
 <!-- v6.3.0：i18n 运行时必须在 main.js（defer）之前就绪，否则 TK 取不到词典会回退成 key -->
-<script src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
 <!-- v6.3.6：Mermaid 统一加载器（预加载 + 本地 SVG 缓存 + 占位/重试），必须先于 main.js 执行 -->
-<script src="js/mermaid-loader.js?v=<?= @filemtime(__DIR__ . '/js/mermaid-loader.js') ?>" defer></script>
-<script src="js/main.js?v=<?= filemtime(__DIR__ . '/js/main.js') ?>" defer></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/mermaid-loader.js?v=<?= @filemtime(__DIR__ . '/js/mermaid-loader.js') ?>" defer></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/main.js?v=<?= filemtime(__DIR__ . '/js/main.js') ?>" defer></script>
 <!-- v5.1.0 P3：外壳增强（滚动边界 / 键盘焦点环）；纯增量，与 main.js 无重叠 -->
-<script src="js/ui.js?v=<?= @filemtime(__DIR__ . '/js/ui.js') ?>" defer></script>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/ui.js?v=<?= @filemtime(__DIR__ . '/js/ui.js') ?>" defer></script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // 背景图片应用
 (function() {
     var body = document.body;
@@ -1947,7 +1964,7 @@ document.addEventListener('click', function(e){
 })();
 </script>
 <?php if (isset($_GET['logged_out']) && $_GET['logged_out'] === '1'): ?>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v2.10.0-fix：超管登出完成提示（复用 toast 组件样式）
 document.addEventListener('DOMContentLoaded', function() {
     var t = document.getElementById('toast');
@@ -1971,7 +1988,7 @@ if (isset($_GET['admin_login']) && $_GET['admin_login'] === '1') {
 }
 ?>
 <?php if ($loginHint !== ''): ?>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 document.addEventListener('DOMContentLoaded', function() {
     var t = document.getElementById('toast');
     if (t) {

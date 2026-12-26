@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../utils.php';
 // v6.1.0：服务端输出层 i18n
 secureSessionStart();
+ysmCspSendHeader();
 
 if (!checkRole(ROLE_AUTHOR)) {
     logUnauthorized('越权尝试访问写作者后台');
@@ -94,20 +95,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         } else {
             $nick = mb_substr($nick, 0, 20, 'UTF-8');
             $sign = mb_substr($sign, 0, 16, 'UTF-8');
-            $users = fetchAllUsers();
-            foreach ($users as &$usr) {
-                if ($usr['id'] === $myId) {
-                    $usr['nickname'] = $nick;
-                    $usr['signature'] = $sign;
-                    if ($newPw !== '') $usr['password'] = password_hash($newPw, PASSWORD_DEFAULT);
-                    break;
-                }
-            }
-            unset($usr);
-            replaceAllUsers($users);
+            // v6.4.9：只更新本人行（不再整表重写）。
+            $__profFields = ['nickname' => $nick, 'signature' => $sign];
+            $__newHash = '';
+            if ($newPw !== '') { $__newHash = password_hash($newPw, PASSWORD_DEFAULT); $__profFields['password'] = $__newHash; }
+            ysmUserUpdate((string)$myId, $__profFields);
             $_SESSION['cmt_user']['nickname'] = $nick;
             $_SESSION['cmt_user']['signature'] = $sign;
-            if ($newPw !== '') $_SESSION['cmt_user']['pw_hash'] = password_hash($newPw, PASSWORD_DEFAULT);
+            if ($newPw !== '') $_SESSION['cmt_user']['pw_hash'] = $__newHash;
             auditLog('profile_update', $myId, '写作者修改个人信息');
             $msg = 'profile_saved';
         }
@@ -128,12 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 if (!$ok) {
                     $msg = 'email_code_bad';
                 } else {
-                    $users = fetchAllUsers();
-                    foreach ($users as &$usr) {
-                        if ($usr['id'] === $myId) { $usr['email'] = $newEmail; break; }
-                    }
-                    unset($usr);
-                    replaceAllUsers($users);
+                    ysmUserUpdate((string)$myId, ['email' => $newEmail]);
                     $_SESSION['cmt_user']['email'] = $newEmail;
                     auditLog('email_change', $myId, '写作者更换绑定邮箱为 ' . $newEmail);
                     $msg = 'email_saved';
@@ -185,21 +175,23 @@ if (is_dir($articlesDir)) {
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="author">
 <head>
+<script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.605') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
 <!-- v6.3.6：统一环境指纹（含 api.php 请求自动注入 X-Fp/X-FpS） -->
-<script src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
 </head>
 <body>
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()" aria-label="<?= t('author.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('author.001') ?>">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('author.002') ?></div>
@@ -207,7 +199,7 @@ if (is_dir($articlesDir)) {
         <span class="mobile-topbar-name"><?= htmlspecialchars($currentUser['nickname'] ?? t('admin.557')) ?></span>
     </div>
 </div>
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<div class="sidebar-overlay" id="sidebarOverlay" data-ysm-click="toggleSidebar"></div>
 
 <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -240,7 +232,7 @@ if (is_dir($articlesDir)) {
             <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             <?= t('admin.503') ?>
         </a>
-        <a href="#" onclick="bindLogoutSubmit(event)" class="sidebar-link danger">
+        <a href="#" data-ysm-click="logout" class="sidebar-link danger">
             <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <?= t('admin.480') ?>
         </a>
@@ -334,7 +326,7 @@ if (is_dir($articlesDir)) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="avatar_upload" value="1">
             <div class="dash-avatar-row">
-                <div class="dash-avatar"><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" onerror="this.style.display='none'"></div>
+                <div class="dash-avatar"><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" data-ysm-error="hide"></div>
                 <div style="flex:1">
                     <div class="form-group">
                         <input class="form-input" type="file" name="avatar" accept="image/jpeg,image/png,image/webp">
@@ -408,7 +400,7 @@ if (is_dir($articlesDir)) {
     <?php endif; ?>
 </div>
 
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 function toggleSidebar() {
     document.getElementById('sidebar').classList.toggle('open');
     document.getElementById('sidebarOverlay').classList.toggle('active');
@@ -466,7 +458,7 @@ header('Location: /');
 exit;
 ?>
 <?php endif; ?>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.6：环境指纹上报——完整指纹 + 稳定指纹（X-FpS）；失败重试 1 次，仍失败才提示
 (function() {
     function fpFnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return ('00000000' + (h >>> 0).toString(16)).slice(-8); }

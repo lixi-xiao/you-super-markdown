@@ -30,22 +30,26 @@ from pathlib import Path
 
 # === 配置 ===
 WEB_ROOT = os.environ.get('YSM_WEB_ROOT', '/var/www/you-super-markdown')
-INSTALL_BASE = '/opt/you-super-markdown/install-base'
-DB_FILE = os.path.join(WEB_ROOT, 'data', 'ysm.db')
-AUDIT_CHAIN = os.path.join(WEB_ROOT, 'data', '.audit_chain')
-AUDIT_MIRROR_DB = '/opt/you-super-markdown/logs/ysm.db'
-AUDIT_MIRROR_CHAIN = '/opt/you-super-markdown/logs/audit_chain'
+INSTALL_BASE = os.environ.get('YSM_INSTALL_BASE', '/opt/you-super-markdown/install-base')
+# v6.4.9：以下路径/上限均允许测试用环境变量重定向，生产默认不变。
+DB_FILE = os.environ.get('YSM_DB_FILE') or os.path.join(WEB_ROOT, 'data', 'ysm.db')
+AUDIT_CHAIN = os.environ.get('YSM_AUDIT_CHAIN_FILE') or os.path.join(WEB_ROOT, 'data', '.audit_chain')
+AUDIT_MIRROR_DB = os.environ.get('YSM_AUDIT_MIRROR_DB') or '/opt/you-super-markdown/logs/ysm.db'
+AUDIT_MIRROR_CHAIN = os.environ.get('YSM_AUDIT_MIRROR_CHAIN') or '/opt/you-super-markdown/logs/audit_chain'
 # v5.0.0 P7（审计链加固）：审计母密钥（安装期生成，root 0600，webroot 外）。
 # 仅 root/守护进程可读 → 由本守护进程加封/校验链，PHP(www-data) 读不到、伪造不出 hash。
-AUDIT_KEY_FILE = '/opt/you-super-markdown/secrets/audit_key'
+AUDIT_KEY_FILE = os.environ.get('YSM_AUDIT_KEY_FILE') or '/opt/you-super-markdown/secrets/audit_key'
 # v5.0.0 P0-4：预期审计链 epoch（安装/迁移写入 secrets/audit_epoch，root 0600）。
 # 预期 >=2 时链必须至少进入 sealed(HMAC) 段；整条链停在 legacy(sha256) 判无效（防纯 legacy 链整体伪造）。
-AUDIT_EPOCH_FILE = '/opt/you-super-markdown/secrets/audit_epoch'
-GUARD_STATE = '/opt/you-super-markdown/guard-state.json'
+AUDIT_EPOCH_FILE = os.environ.get('YSM_AUDIT_EPOCH_FILE') or '/opt/you-super-markdown/secrets/audit_epoch'
+GUARD_STATE = os.environ.get('YSM_GUARD_STATE') or '/opt/you-super-markdown/guard-state.json'
 # v5.4.6：背书锚点文件（放在 root:root 目录内，web 进程不可读写/删除）——
 #   用于"背书前锚点比对"，防 web 端 DELETE FROM audit 后空表被当作合法空链背书。
 #   仅在背书成功 / 从镜像恢复成功后才更新；不用 guard-state.json（每轮会被 audit_anchor() 覆盖）。
-LAST_SEAL_ANCHOR = '/opt/you-super-markdown/.last_seal_anchor'
+LAST_SEAL_ANCHOR = os.environ.get('YSM_LAST_SEAL_ANCHOR') or '/opt/you-super-markdown/.last_seal_anchor'
+# v6.4.9（审计 10000 条滚动）：root-owned + HMAC 认证的保留窗口边界。
+AUDIT_WINDOW_FILE = os.environ.get('YSM_AUDIT_WINDOW_FILE') or '/opt/you-super-markdown/audit_window.json'
+AUDIT_MAX_ROWS = max(1, int(os.environ.get('YSM_AUDIT_MAX_ROWS') or 10000))
 EMAIL_ALERT_BIN = '/usr/local/bin/ysm-alert'
 ALERT_LOG = '/opt/you-super-markdown/alert.log'  # 告警发送失败日志（v2.8.0 可追溯）
 WATCHDOG_USEC = int(os.environ.get('WATCHDOG_USEC', 0)) / 1_000_000  # systemd watchdog 间隔（秒）
@@ -80,6 +84,16 @@ WATCH_FILES = [
     'verify-confirm.php',   # v2.9.0：超管邮件确认（创建写作者链路，防篡改）
     'user.php',             # v2.10.0：用户个人详情页（评论区点击头像/昵称进入，防篡改）
     '_hfish_bridge.php',    # v5.0.0：蜜罐联动桥（ysm-hfish-sync.py 部署到站点根，防篡改）
+    # v6.4.9：补齐被所有入口 include / 对外提供服务的未监控服务端入口
+    'avatar.php',           # 站内首字母头像 SVG
+    'cover.php',            # 封面池/补图
+    'font.php',             # 自定义字体受控下载
+    'music.php',            # 音乐代理入口（含内部处理器 require）
+    'music/qq.php',
+    'music/netease.php',
+    'music/kugou.php',
+    '404.php',
+    'lib/i18n.php',         # 被所有主入口 include 的 i18n 核心（高价值）
 ]
 
 # v6.4.1：beta 独有的 AI 模块文件改为「按存在性动态发现」——两库共用同一份 guard 代码，
@@ -525,6 +539,64 @@ def hmac_sha256_hex(key: str, msg: str) -> str:
     return hmac.new(key.encode('utf-8'), msg.encode('utf-8'), hashlib.sha256).hexdigest()
 
 
+# ===== v6.4.9：审计保留窗口边界（root-owned、HMAC 认证） =====
+def audit_window_signed(payload: dict, key: str) -> str:
+    """边界文件的 MAC：对去掉 mac 的键排序紧凑 JSON 做 HMAC-SHA256（与 PHP 同口径）。"""
+    p = {k: v for k, v in payload.items() if k != 'mac'}
+    raw = json.dumps(p, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hmac_sha256_hex(key, raw)
+
+
+def read_audit_window(verify_mac: bool = True) -> dict:
+    """读保留窗口边界。无文件 → present=False；坏 JSON/缺字段/坏 MAC → valid=False。"""
+    if not os.path.exists(AUDIT_WINDOW_FILE):
+        return {'present': False, 'valid': False}
+    try:
+        with open(AUDIT_WINDOW_FILE, 'r', encoding='utf-8') as f:
+            j = json.load(f)
+    except Exception:
+        return {'present': True, 'valid': False}
+    if (not isinstance(j, dict) or not isinstance(j.get('first_retained_id'), str)
+            or not j.get('first_retained_id') or not isinstance(j.get('prev_hash'), str)):
+        return {'present': True, 'valid': False}
+    key = load_audit_key()
+    if verify_mac and key is not None:
+        mac = j.get('mac')
+        if not isinstance(mac, str) or not hmac.compare_digest(audit_window_signed(j, key), mac):
+            return {'present': True, 'valid': False}
+    out = dict(j)
+    out['present'] = True
+    out['valid'] = True
+    return out
+
+
+def write_audit_window(first_id: str, prev_hash: str, seq: int) -> bool:
+    """原子写窗口边界（root 0644，可被 PHP 读、不可被 www-data 写）。"""
+    key = load_audit_key()
+    if key is None or not first_id:
+        return False
+    payload = {
+        'version': 1, 'first_retained_id': str(first_id), 'prev_hash': str(prev_hash),
+        'seq': int(seq), 'max_rows': int(AUDIT_MAX_ROWS), 'created': int(time.time()),
+    }
+    payload['mac'] = audit_window_signed(payload, key)
+    tmp = AUDIT_WINDOW_FILE + '.tmp'
+    try:
+        os.makedirs(os.path.dirname(AUDIT_WINDOW_FILE), exist_ok=True)
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, AUDIT_WINDOW_FILE)
+        return True
+    except Exception as e:
+        log(f"审计窗口边界写入失败: {e}")
+        try:
+            if os.path.exists(tmp): os.remove(tmp)
+        except Exception:
+            pass
+        return False
+
+
 def audit_entry_json(entry, prev_hash: str) -> str:
     """审计条目规范化（链计算的唯一事实来源）。
     与 utils.php::auditEntryJson() 必须逐字节一致——两处必须同步（字段顺序、compact 无空格、
@@ -556,15 +628,19 @@ def _audit_chain_break(i: int, recover: bool = True) -> bool:
 
 
 def seal_audit_chain() -> int:
-    """加封（v5.0.0 P7）：为 audit 表中 hash='' 的原始条目按 rowid 顺序计算
-    HMAC-SHA256(audit_key, prev_hash + entry_json) 并回写 hash 与 prev_hash，随后刷新链尾文件。
-    幂等：仅处理 hash='' 的行，重复运行不会重复加封（只处理未加封条目）。
+    """加封 hash='' 的原始条目 + 滚动保留窗口（v6.4.9）。
+
+    保留窗口不再由 PHP 在 auditLog 中 DELETE 最旧行（那会断链）；改由 root 守护在
+    seal 阶段完成：先把待加封行全部加封，再在“保留最近 AUDIT_MAX_ROWS 条”时
+    以 root-owned + HMAC 的 AUDIT_WINDOW_FILE 记录第一条保留行 id 与被截断链尾
+    （prev_hash），然后才删除更旧的行。写边界先于删除：即使中途崩溃，剩余旧行被
+    校验器忽略、下一轮继续裁剪，不会把正常滚动误判为篡改。
     仅 root（可读密钥）有效；非 root/密钥缺失时跳过（返回 0）。"""
     key = load_audit_key()
     if key is None or not os.path.exists(DB_FILE):
         return 0
     try:
-        con = sqlite3.connect(DB_FILE)
+        con = sqlite3.connect(DB_FILE, timeout=15)
         con.row_factory = sqlite3.Row
         rows = con.execute(
             "SELECT rowid AS _rid, id, ts, user_id, user_name, role, ip, action, target, detail, result, hash, prev_hash "
@@ -572,6 +648,27 @@ def seal_audit_chain() -> int:
         ).fetchall()
     except Exception:
         return 0
+    win = read_audit_window(verify_mac=True)
+    if win.get('present') and not win.get('valid'):
+        con.close()
+        log("审计保留窗口边界无效，跳过加封/滚动（交由校验与镜像恢复处理）")
+        return 0
+    if win.get('valid'):
+        ids = {r['id'] for r in rows}
+        if win['first_retained_id'] not in ids:
+            if rows and (rows[0]['action'] or '') == 'audit_cleared' and (rows[0]['prev_hash'] or '') == '':
+                # 超管合法清空：新链从空串重新开始，旧窗口作废（root 才能删/重建）
+                try:
+                    os.remove(AUDIT_WINDOW_FILE)
+                except Exception as e:
+                    log(f"审计窗口重置失败（合法清空后）: {e}")
+                    con.close()
+                    return 0
+                win = {'present': False, 'valid': False}
+            else:
+                con.close()
+                log("审计保留窗口首条缺失，跳过加封/滚动（等待校验/镜像恢复）")
+                return 0
     prev = ''
     updates = []
     tail = ''
@@ -594,6 +691,29 @@ def seal_audit_chain() -> int:
             con.close()
             log(f"审计加封回写失败: {e}")
             return 0
+    # ===== 滚动保留窗口（仅 root 守护；先写签名边界，再删更旧行） =====
+    try:
+        if win.get('valid'):
+            row = con.execute("SELECT rowid FROM audit WHERE id = ?", (win['first_retained_id'],)).fetchone()
+            if row:
+                con.execute("DELETE FROM audit WHERE rowid < ?", (row[0],))
+                con.commit()
+        rows2 = con.execute("SELECT rowid AS _rid, id, prev_hash, hash FROM audit ORDER BY rowid").fetchall()
+        if len(rows2) > AUDIT_MAX_ROWS:
+            cut = len(rows2) - AUDIT_MAX_ROWS
+            new_first = rows2[cut]
+            new_prev = new_first['prev_hash'] or ''
+            seq = (int(win.get('seq', 0)) if win.get('valid') else 0) + 1
+            if not new_prev:
+                log("审计窗口：首条保留记录的 prev_hash 为空，拒绝滚动（可能为纯 legacy 链）")
+            elif write_audit_window(new_first['id'], new_prev, seq):
+                con.execute("DELETE FROM audit WHERE rowid < ?", (new_first['_rid'],))
+                con.commit()
+                log(f"审计保留窗口滚动：保留 {AUDIT_MAX_ROWS} 条，首条 {str(new_first['id'])[:12]}…（seq={seq}）")
+            else:
+                log("审计保留窗口边界写入失败，本轮不删除审计行")
+    except Exception as e:
+        log(f"审计保留窗口滚动失败: {e}")
     con.close()
     # 链尾文件（data/.audit_chain；root 镜像链尾由 mirror_db 背书时同步）
     if tail:
@@ -619,26 +739,31 @@ def audit_anchor():
 
 
 # ===== v5.4.6：背书锚点（防"空表被当作合法空链"背书） =====
-def _anchor_abnormal(prev_count, prev_head, cur_count, cur_head, legit_clear=False):
+def _anchor_abnormal(prev_count, prev_head, cur_count, cur_head, legit_clear=False, legit_window=False):
     """纯函数：判定"锚点骤降"是否异常（便于单测，无副作用）。
     仅当上一轮已有足量记录（>=20 条）时才判定，避免首次安装/测试环境误报；
-    legit_clear=True（最新一条为超管 audit_cleared）视为合法重置，不判异常。"""
+    legit_clear=True（首条为超管 audit_cleared）视为合法重置，不判异常；
+    legit_window=True（root 签名窗口边界 seq 在上一轮之后推进、已由校验过的 seal 滚动）
+    视为合法滚动：保留窗口满时“条数不增但链尾随新审计变化”不再误报。"""
     if legit_clear or prev_count < 20:
         return False
     if cur_count == 0:
         return True                                   # 整表被清空
     if cur_count < prev_count * 0.5:
         return True                                   # 条数骤降 > 50%
+    if legit_window:
+        return False
     if prev_head and cur_head and prev_head != cur_head and cur_count <= prev_count:
         return True                                   # 链尾突变且条数未增（链被重置）
     return False
 
 
 def _is_legit_audit_clear():
-    """是否属于"超管合法清空"（清空后最新一条为 audit_cleared）。"""
+    """是否属于"超管合法清空"（清空后第一条为 audit_cleared）。
+    用首条而不是“最新一条”：清空后到下一个守护周期之间再写新审计，仍应识别为合法清空。"""
     try:
         con = sqlite3.connect(DB_FILE)
-        row = con.execute("SELECT action FROM audit ORDER BY rowid DESC LIMIT 1").fetchone()
+        row = con.execute("SELECT action FROM audit ORDER BY rowid ASC LIMIT 1").fetchone()
         con.close()
         return bool(row and row[0] == 'audit_cleared')
     except Exception:
@@ -646,24 +771,28 @@ def _is_legit_audit_clear():
 
 
 def _read_seal_anchor():
-    """读上次成功背书的锚点；文件缺失/损坏 → (0, '')。"""
+    """读上次成功背书的锚点；文件缺失/损坏 → (0, '', 0)。"""
     try:
         if os.path.exists(LAST_SEAL_ANCHOR):
             with open(LAST_SEAL_ANCHOR) as f:
                 a = json.load(f)
-            return int(a.get('count', 0)), str(a.get('head', '') or '')
+            return int(a.get('count', 0)), str(a.get('head', '') or ''), int(a.get('window_seq', 0) or 0)
     except Exception:
         pass
-    return 0, ''
+    return 0, '', 0
 
 
 def _write_seal_anchor():
     """背书/恢复成功后记录新锚点（重新取实时值；原子写 + 0600）。"""
     try:
         cnt, head = audit_anchor()
+        wseq = 0
+        w = read_audit_window(verify_mac=True)
+        if w.get('valid'):
+            wseq = int(w.get('seq', 0) or 0)
         tmp = LAST_SEAL_ANCHOR + '.tmp'
         with open(tmp, 'w') as f:
-            json.dump({'count': cnt, 'head': head, 'ts': int(time.time())}, f)
+            json.dump({'count': cnt, 'head': head, 'ts': int(time.time()), 'window_seq': wseq}, f)
         os.chmod(tmp, 0o600)
         os.replace(tmp, LAST_SEAL_ANCHOR)
         return cnt, head
@@ -696,6 +825,29 @@ def verify_audit_chain(recover: bool = True) -> bool:
         return False
 
     prev_hash = ''
+    # v6.4.9：若存在审计保留窗口边界，从 first_retained_id 处起算（prev_hash 取边界记录的截断链尾）。
+    # 边界 MAC/结构无效 → 拒绝背书并（若允许）从镜像恢复；首条缺失且不是合法清空标记 → 断链处理。
+    win = read_audit_window(verify_mac=True)
+    if win.get('present') and not win.get('valid'):
+        log("审计保留窗口边界无效（MAC/结构校验失败）")
+        send_alert("审计窗口边界无效", "审计保留窗口边界文件缺失/损坏/MAC 不符，拒绝信任当前链")
+        if recover:
+            recover_audit()
+        return False
+    if win.get('valid'):
+        idx = next((i for i, r in enumerate(rows) if r['id'] == win['first_retained_id']), -1)
+        if idx < 0:
+            if rows and (rows[0]['action'] or '') == 'audit_cleared' and (rows[0]['prev_hash'] or '') == '':
+                win = {'present': False, 'valid': False}       # 超管合法清空后的新链
+            else:
+                log("审计保留窗口首条缺失（first_retained_id 不在表中）")
+                return _audit_chain_break(0, recover)
+        else:
+            if idx > 0:
+                rows = rows[idx:]
+            prev_hash = win['prev_hash']
+            if rows and (rows[0]['prev_hash'] or '') != prev_hash:
+                return _audit_chain_break(0, recover)
     phase = 'legacy'  # legacy(旧段 sha256) → sealed(新段 HMAC)
     hashed = 0        # P0-4：已加封（hash 非空）参与校验的条目数（区分「空链」与「纯 legacy 链」）
     for i, entry in enumerate(rows):
@@ -710,7 +862,7 @@ def verify_audit_chain(recover: bool = True) -> bool:
                 continue  # 旧段
             # 旧段结束 → 新段
             if key is not None:
-                if hmac_sha256_hex(key, prev_hash + entry_json) != expected:
+                if (entry['prev_hash'] or '') != prev_hash or hmac_sha256_hex(key, prev_hash + entry_json) != expected:
                     return _audit_chain_break(i, recover)
             else:
                 # 无密钥：仅结构校验
@@ -720,7 +872,7 @@ def verify_audit_chain(recover: bool = True) -> bool:
         else:
             # 新段（HMAC）
             if key is not None:
-                if hmac_sha256_hex(key, prev_hash + entry_json) != expected:
+                if (entry['prev_hash'] or '') != prev_hash or hmac_sha256_hex(key, prev_hash + entry_json) != expected:
                     return _audit_chain_break(i, recover)
             else:
                 if (entry['prev_hash'] or '') != prev_hash:
@@ -750,11 +902,14 @@ def mirror_db():
     # v5.4.6：背书前"锚点比对"——防 web 进程 DELETE FROM audit 后空表被当作合法空链背书。
     #   锚点写在 root-only 目录（web 进程不可读写/删除），仅在背书/恢复成功后更新；
     #   注意：不能复用 guard-state.json（save_guard_state() 每轮用当前值覆盖，清空后即写 0）。
-    prev_count, prev_head = _read_seal_anchor()
+    prev_count, prev_head, prev_wseq = _read_seal_anchor()
     cur_count, cur_head = audit_anchor()
+    win = read_audit_window(verify_mac=True)
+    cur_wseq = int(win.get('seq', 0) or 0) if win.get('valid') else 0
+    legit_window = bool(win.get('valid') and cur_wseq > 0 and cur_wseq > prev_wseq)
     if prev_count == 0 and cur_count >= 1:
         log(f"背书锚点缺失/首次建立（当前 {cur_count} 条）——本轮背书成功后将写入锚点")
-    if _anchor_abnormal(prev_count, prev_head, cur_count, cur_head, _is_legit_audit_clear()):
+    if _anchor_abnormal(prev_count, prev_head, cur_count, cur_head, _is_legit_audit_clear(), legit_window):
         log(f"审计锚点异常骤降（上次 {prev_count} 条 → 本次 {cur_count} 条），拒绝覆盖镜像（保留上一份可信镜像）")
         send_alert("审计链可能被清空",
                    f"背书前锚点比对异常：上次 {prev_count} 条/链尾 {prev_head[:12]}…，"
@@ -833,6 +988,15 @@ def recover_audit():
         tail_hash = last_row[0] if last_row else ''
         con.commit()
         con.close()
+        # v6.4.9：恢复出的 audit 表可能只是“窗口之后”的片段——按恢复表首条重建边界，
+        # 否则旧边界找不到 first_retained_id 会再次判链断。镜像来自可信备份，重建是安全的。
+        old_w = read_audit_window(verify_mac=True)
+        old_seq = int(old_w.get('seq', 0) or 0)
+        if rows:
+            if not write_audit_window(str(rows[0]['id']), str(rows[0]['prev_hash'] or ''), old_seq + 1):
+                raise RuntimeError('恢复后审计窗口边界重建失败')
+        elif os.path.exists(AUDIT_WINDOW_FILE):
+            os.remove(AUDIT_WINDOW_FILE)
         try:
             with open(AUDIT_CHAIN, 'w') as f:
                 f.write(tail_hash)
@@ -1669,9 +1833,38 @@ WantedBy=multi-user.target
         log(f"审计恢复通道自检失败: {e}")
 
 
+def self_integrity_check():
+    """v6.4.9：启动自校验——自身与母本 ysm-guard.py 不一致则从母本恢复并重新执行。
+    母本缺失时跳过（全新源码运行/测试环境）；异常只记录不阻断正常守护。"""
+    try:
+        me = os.path.realpath(__file__)
+        base = os.path.join(INSTALL_BASE, 'ysm-guard.py')
+        if not os.path.isfile(base):
+            return True
+        h_me = hashlib.md5(open(me, 'rb').read()).hexdigest()
+        h_base = hashlib.md5(open(base, 'rb').read()).hexdigest()
+        if h_me == h_base:
+            return True
+        log("守护自身完整性校验失败：与母本不一致，尝试从母本恢复并重启")
+        send_alert("守护自身被篡改", "ysm-guard.py 自身 MD5 与母本不一致，已尝试从母本恢复并重启")
+        shutil.copy2(base, me)
+        try:
+            os.chmod(me, 0o700)
+        except Exception:
+            pass
+        os.execv(sys.executable, [sys.executable, me] + sys.argv[1:])
+        return False
+    except Exception as e:
+        log(f"守护自身完整性校验异常: {e}")
+        return True
+
+
 def main():
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
+
+    # v6.4.9：启动自校验（对应文档“启动自校验自身完整性”）
+    self_integrity_check()
 
     log(f"{load_app_name()} 守护进程 v{load_version()} 启动")
     log(f"Web 根目录: {WEB_ROOT}")

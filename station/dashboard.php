@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../utils.php';
 // v6.1.0：服务端输出层 i18n
 secureSessionStart();
+ysmCspSendHeader();
 
 if (!checkRole(ROLE_STATION_ADMIN)) {
     logUnauthorized('越权尝试访问站长后台');
@@ -196,7 +197,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                         if ($accountExists) {
                             $msg = 'account_duplicate';
                         } else {
-                            $users[] = [
+                            $__newAuthor = [
                                 'id' => bin2hex(random_bytes(8)),
                                 'account' => $newUsername, 'username' => $newUsername,
                                 'email' => $newEmail,
@@ -207,9 +208,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                                 'created' => date('Y-m-d H:i:s'),
                                 'created_by' => $myId,
                             ];
-                            replaceAllUsers($users);
-                            auditLog('author_create', $newUsername, "站长创建写作者: {$newNick}");
-                            $msg = 'author_created';
+                            try {
+                                ysmUserInsert($__newAuthor);
+                                auditLog('author_create', $newUsername, "站长创建写作者: {$newNick}");
+                                $msg = 'author_created';
+                            } catch (Throwable $e) {
+                                $msg = 'account_duplicate';
+                            }
                         }
                     }
                 }
@@ -219,8 +224,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             foreach ($users as $i => $u) {
                 if ($u['id'] === $delId && ($u['role'] ?? '') === ROLE_AUTHOR && ($u['station_id'] ?? '') === $myId) {
                     auditLog('author_delete', $u['username'] ?? ($u['account'] ?? $delId), "站长删除写作者: {$u['nickname']}");
-                    array_splice($users, $i, 1);
-                    replaceAllUsers($users);
+                    ysmUserDelete($delId);
                     // v5.4.1：清理该写作者会话/设备残留（refresh_tokens、device_fps；comments/audit/unauthorized 保留）
                     purgeUserResiduals($delId);
                     $msg = 'author_deleted';
@@ -298,20 +302,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         } else {
             $nick = mb_substr($nick, 0, 20, 'UTF-8');
             $sign = mb_substr($sign, 0, 16, 'UTF-8');
-            $users = fetchAllUsers();
-            foreach ($users as &$usr) {
-                if ($usr['id'] === $myId) {
-                    $usr['nickname'] = $nick;
-                    $usr['signature'] = $sign;
-                    if ($newPw !== '') $usr['password'] = password_hash($newPw, PASSWORD_DEFAULT);
-                    break;
-                }
-            }
-            unset($usr);
-            replaceAllUsers($users);
+            // v6.4.9：只更新本人行（不再整表重写）。
+            $__profFields = ['nickname' => $nick, 'signature' => $sign];
+            $__newHash = '';
+            if ($newPw !== '') { $__newHash = password_hash($newPw, PASSWORD_DEFAULT); $__profFields['password'] = $__newHash; }
+            ysmUserUpdate((string)$myId, $__profFields);
             $_SESSION['cmt_user']['nickname'] = $nick;
             $_SESSION['cmt_user']['signature'] = $sign;
-            if ($newPw !== '') $_SESSION['cmt_user']['pw_hash'] = password_hash($newPw, PASSWORD_DEFAULT);
+            if ($newPw !== '') $_SESSION['cmt_user']['pw_hash'] = $__newHash;
             auditLog('profile_update', $myId, '站长修改个人信息');
             $msg = 'profile_saved';
         }
@@ -332,12 +330,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 if (!$ok) {
                     $msg = 'email_code_bad';
                 } else {
-                    $users = fetchAllUsers();
-                    foreach ($users as &$usr) {
-                        if ($usr['id'] === $myId) { $usr['email'] = $newEmail; break; }
-                    }
-                    unset($usr);
-                    replaceAllUsers($users);
+                    ysmUserUpdate((string)$myId, ['email' => $newEmail]);
                     $_SESSION['cmt_user']['email'] = $newEmail;
                     auditLog('email_change', $myId, '站长更换绑定邮箱为 ' . $newEmail);
                     $msg = 'email_saved';
@@ -459,19 +452,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="station">
 <head>
+<script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.606') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
 </head>
 <body>
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()" aria-label="<?= t('station.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('station.001') ?>">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('station.002') ?></div>
@@ -479,7 +474,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         <span class="mobile-topbar-name"><?= htmlspecialchars($currentUser['nickname'] ?? t('admin.558')) ?></span>
     </div>
 </div>
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<div class="sidebar-overlay" id="sidebarOverlay" data-ysm-click="toggleSidebar"></div>
 
 <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -538,7 +533,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             <?= t('admin.503') ?>
         </a>
-        <a href="#" onclick="bindLogoutSubmit(event)" class="sidebar-link danger">
+        <a href="#" data-ysm-click="logout" class="sidebar-link danger">
             <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <?= t('admin.480') ?>
         </a>
@@ -631,8 +626,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 <td style="color:var(--text-muted)"><?= htmlspecialchars($a['username'] ?? ($a['account'] ?? '')) ?></td>
                 <td style="color:var(--text-muted);font-size:0.85em"><?= htmlspecialchars($a['created'] ?? '') ?></td>
                 <td>
-                    <button type="button" class="btn-link" onclick="stOpenDetail(this)" data-detail='<?= htmlspecialchars(json_encode(stAuthorDetail($a, $st_statComments, $st_statArticles, $stMyNick), JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>'><?= t('station.156') ?></button>
-                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.019') . ' ' . ($a['nickname'] ?? '') . t('station.qmark'), ENT_QUOTES) ?>" onsubmit="return ysmConfirm(this)">
+                    <button type="button" class="btn-link" data-ysm-click="stOpenDetail" data-ysm-args='["@this"]' data-detail='<?= htmlspecialchars(json_encode(stAuthorDetail($a, $st_statComments, $st_statArticles, $stMyNick), JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>'><?= t('station.156') ?></button>
+                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.019') . ' ' . ($a['nickname'] ?? '') . t('station.qmark'), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                         <input type="hidden" name="action" value="delete_author">
                         <input type="hidden" name="user_id" value="<?= htmlspecialchars($a['id']) ?>">
@@ -715,7 +710,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
     <div class="card" id="imageSection" style="display:<?= $bgType==='image'?'block':'none' ?>">
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><?= t('station.030') ?></div>
         <?php if ($bgImage && $bgType==='image'): ?>
-        <div class="img-preview-thumb"><img src="../<?= htmlspecialchars($bgImage) ?>" alt="<?= t('admin.412') ?>"><button class="remove-img" onclick="removeBgImage()" title="<?= t('admin.339') ?>">&times;</button></div>
+        <div class="img-preview-thumb"><img src="../<?= htmlspecialchars($bgImage) ?>" alt="<?= t('admin.412') ?>"><button class="remove-img" data-ysm-click="removeBgImage" title="<?= t('admin.339') ?>">&times;</button></div>
         <?php endif; ?>
         <form method="post" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
@@ -723,7 +718,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 <div class="upload-text"><?= t('station.031') ?></div>
                 <div class="upload-hint"><?= t('station.032') ?></div>
-                <input type="file" name="bg_image" accept="image/jpeg,image/png,image/gif,image/webp" onchange="if(this.files.length)this.form.submit()">
+                <input type="file" name="bg_image" accept="image/jpeg,image/png,image/gif,image/webp" data-ysm-change="autoSubmit">
             </div>
         </form>
         <input type="hidden" id="bgImagePath" value="<?= htmlspecialchars($bgImage) ?>">
@@ -734,7 +729,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             <label class="form-label"><?= t('station.034') ?></label>
             <div class="api-url-group">
                 <input class="form-input" type="url" id="bgApiUrl" value="<?= htmlspecialchars($bgApiUrl) ?>" placeholder="<?= htmlspecialchars(FIXED_IMG_API) ?>">
-                <button class="btn btn-sm btn-outline" type="button" onclick="testApiUrl()"><?= t('station.035') ?></button>
+                <button class="btn btn-sm btn-outline" type="button" data-ysm-click="testApiUrl"><?= t('station.035') ?></button>
             </div>
         </div>
         <div id="apiTestResult" style="margin-top:8px"></div>
@@ -746,7 +741,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             <label class="form-label"><?= t('station.037') ?></label>
             <div class="api-url-group">
                 <input class="form-input" type="url" id="cardCoverApiInput" value="<?= htmlspecialchars($cardCoverApi) ?>" placeholder="<?= htmlspecialchars(FIXED_IMG_API) ?>">
-                <button class="btn btn-sm btn-outline" type="button" onclick="testCardCoverApi()"><?= t('station.035') ?></button>
+                <button class="btn btn-sm btn-outline" type="button" data-ysm-click="testCardCoverApi"><?= t('station.035') ?></button>
             </div>
             <p class="form-hint"><?= t('station.038') ?></p>
         </div>
@@ -792,11 +787,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         <input type="hidden" name="music_cookies" id="formMusicNetCookie" value="<?= htmlspecialchars($config['music_cookies'] ?? '') ?>">
         <input type="hidden" name="bg_music_enabled" id="formBgMusicEnabled" value="<?= !empty($config['bg_music_enabled']) ? '1' : '' ?>">
         <div style="display:flex;justify-content:flex-end;gap:10px">
-            <button type="button" class="btn btn-outline" onclick="resetBg()"><?= t('station.045') ?></button>
+            <button type="button" class="btn btn-outline" data-ysm-click="resetBg"><?= t('station.045') ?></button>
             <button type="submit" class="btn btn-primary"><?= t('station.046') ?></button>
         </div>
     </form>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     (function() {
         var typeCards = document.querySelectorAll('.bg-type-card[data-type]');
         var imageSection = document.getElementById('imageSection');
@@ -1151,8 +1146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 <td style="color:var(--text-muted);font-size:0.85em"><?= $an['article'] !== '' ? htmlspecialchars($an['article']) : '—' ?></td>
                 <td style="color:var(--text-muted);font-size:0.85em"><?= htmlspecialchars($an['date']) ?></td>
                 <td>
-                    <button type="button" class="btn-link" onclick="stEditAnnounce(this)" data-id="<?= htmlspecialchars($an['id']) ?>" data-type="<?= htmlspecialchars($an['type']) ?>" data-article="<?= htmlspecialchars($an['article']) ?>" data-title="<?= htmlspecialchars($an['title']) ?>" data-summary="<?= htmlspecialchars($an['summary']) ?>" data-body="<?= htmlspecialchars($an['body'] ?? '') ?>"><?= t('links.011') ?></button>
-                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.084'), ENT_QUOTES) ?>" onsubmit="return ysmConfirm(this)">
+                    <button type="button" class="btn-link" data-ysm-click="stEditAnnounce" data-ysm-args='["@this"]' data-id="<?= htmlspecialchars($an['id']) ?>" data-type="<?= htmlspecialchars($an['type']) ?>" data-article="<?= htmlspecialchars($an['article']) ?>" data-title="<?= htmlspecialchars($an['title']) ?>" data-summary="<?= htmlspecialchars($an['summary']) ?>" data-body="<?= htmlspecialchars($an['body'] ?? '') ?>"><?= t('links.011') ?></button>
+                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.084'), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                         <input type="hidden" name="announce_action" value="delete">
                         <input type="hidden" name="a_id" value="<?= htmlspecialchars($an['id']) ?>">
@@ -1208,7 +1203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <input type="hidden" name="avatar_upload" value="1">
             <div class="dash-avatar-row">
-                <div class="dash-avatar"><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" onerror="this.style.display='none'"></div>
+                <div class="dash-avatar"><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" data-ysm-error="hide"></div>
                 <div style="flex:1">
                     <div class="form-group">
                         <input class="form-input" type="file" name="avatar" accept="image/jpeg,image/png,image/webp">
@@ -1358,8 +1353,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             </div>
         </div>
     </div>
-    <script src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
-    <script src="../js/links-admin.js?v=<?= @filemtime(__DIR__ . '/../js/links-admin.js') ?>"></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="../js/links-admin.js?v=<?= @filemtime(__DIR__ . '/../js/links-admin.js') ?>"></script>
     <?php endif; ?>
 
     <?php if ($tab === 'images'): ?>
@@ -1423,7 +1418,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 <td><?= htmlspecialchars($img['modified']) ?></td>
                 <td><?= $ref > 0 ? '<span style="color:#2563eb">' . t('station.ref_count', ['n' => $ref]) . '</span>' : '<span style="color:#94a3b8">' . t('station.unused') . '</span>' ?></td>
                 <td>
-                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.122') . ($img['name']) . t('station.123') . ($ref > 0 ? "\n\n" . t('station.img_warn1') . $ref . t('station.img_warn2') : ''), ENT_QUOTES) ?>" onsubmit="return ysmConfirm(this)">
+                    <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.122') . ($img['name']) . t('station.123') . ($ref > 0 ? "\n\n" . t('station.img_warn1') . $ref . t('station.img_warn2') : ''), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                         <input type="hidden" name="image_delete" value="<?= htmlspecialchars($img['name']) ?>">
                         <button type="submit" class="btn btn-sm btn-danger"><?= t('station.020') ?></button>
@@ -1439,22 +1434,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 </div>
 
 <!-- v3.0.6：名下写作者参数弹窗（骨架放 tab 条件链外，所有 tab 可用；数据为服务端已过滤的本站长名下写作者） -->
-<div class="modal-overlay" id="stDetailModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+<div class="modal-overlay" id="stDetailModal" style="display:none" data-ysm-click="backdropHide">
     <div class="modal-box user-detail-box">
         <div class="modal-head">
             <div class="modal-title" id="stDetailTitle"><?= t('station.124') ?></div>
-            <button class="modal-close" onclick="document.getElementById('stDetailModal').style.display='none'">&times;</button>
+            <button class="modal-close" data-ysm-click="hideId" data-ysm-args='["stDetailModal"]'>&times;</button>
         </div>
         <div class="modal-body" id="stDetailBody"></div>
     </div>
 </div>
 
 <!-- v3.1.6：公告编辑弹窗（骨架放 tab 链外，所有 tab 可用） -->
-<div class="modal-overlay" id="stAnnounceModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+<div class="modal-overlay" id="stAnnounceModal" style="display:none" data-ysm-click="backdropHide">
     <div class="modal-box">
         <div class="modal-head">
             <div class="modal-title"><?= t('station.125') ?></div>
-            <button class="modal-close" onclick="document.getElementById('stAnnounceModal').style.display='none'" aria-label="<?= t('station.126') ?>">&times;</button>
+            <button class="modal-close" data-ysm-click="hideId" data-ysm-args='["stAnnounceModal"]' aria-label="<?= t('station.126') ?>">&times;</button>
         </div>
         <form method="post" id="stAnnounceForm">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
@@ -1481,14 +1476,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 </div>
             </div>
             <div class="modal-foot" style="display:flex;justify-content:flex-end;gap:10px;padding:12px 20px">
-                <button type="button" class="btn btn-outline" onclick="document.getElementById('stAnnounceModal').style.display='none'"><?= t('station.128') ?></button>
+                <button type="button" class="btn btn-outline" data-ysm-click="hideId" data-ysm-args='["stAnnounceModal"]'><?= t('station.128') ?></button>
                 <button type="submit" class="btn btn-primary"><?= t('station.100') ?></button>
             </div>
         </form>
     </div>
 </div>
 
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.1：统一确认——文案由服务端 t() 写进 data-confirm，避免在 JS 里调 PHP 的 t() 导致 ReferenceError（确认被跳过）
 function ysmConfirm(el) {
     var m = (el && el.getAttribute) ? (el.getAttribute('data-confirm') || '') : '';
@@ -1623,7 +1618,7 @@ header('Location: /');
 exit;
 ?>
 <?php endif; ?>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.6：环境指纹上报——完整指纹 + 稳定指纹（X-FpS）。
 //   缺 X-FpS 时服务端无法启用「同 UA/语言/时区桶」的漂移容忍，canvas/缩放/旋转会被误判为换环境 → 保存被拦截。
 //   失败自动重试 1 次；仍失败才提示（提示为真异常：换浏览器/设备或会话被踢）。

@@ -4,6 +4,7 @@ require_once __DIR__ . '/../utils.php';
 require_once __DIR__ . '/../lib/i18n.php';
 // v6.1.0：服务端输出层 i18n（后台同样按当前语言输出）
 secureSessionStart();
+ysmCspSendHeader();
 
 // 超管检查：必须通过 OTP 登录，且 JWT 有效
 if (!checkRole(ROLE_SUPER_ADMIN)) {
@@ -419,7 +420,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 if ($accountExists) {
                     $msg = 'account_duplicate';
                 } else {
-                    $users[] = [
+                    $__newUser = [
                         'id' => bin2hex(random_bytes(8)),
                         'account' => $newUsername, 'username' => $newUsername, 'avatar' => ysmAvatarUrl($newUsername, 100),
                         'nickname' => $newNick,
@@ -428,9 +429,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         'created' => date('Y-m-d H:i:s'),
                         'created_by' => getCurrentUserId(),
                     ];
-                    replaceAllUsers($users);
-                    auditLog('user_create', $newUsername, "创建用户: {$newNick}, 角色: {$newRole}");
-                    $msg = 'user_created';
+                    try {
+                        // v6.4.9：只 INSERT 新用户行，不做整表替换（并发注册不再丢失）。
+                        ysmUserInsert($__newUser);
+                        auditLog('user_create', $newUsername, "创建用户: {$newNick}, 角色: {$newRole}");
+                        $msg = 'user_created';
+                    } catch (Throwable $e) {
+                        $msg = 'account_duplicate';
+                    }
                 }
             }
         }
@@ -439,8 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         foreach ($users as $i => $u) {
             if ($u['id'] === $delId && ($u['role'] ?? '') !== ROLE_SUPER_ADMIN) {
                 auditLog('user_delete', $u['account'] ?? $delId, "删除用户: {$u['nickname']}");
-                array_splice($users, $i, 1);
-                replaceAllUsers($users);
+                ysmUserDelete($delId);
                 // v5.4.1：清理该用户会话/设备残留（refresh_tokens、device_fps；comments/audit/unauthorized 保留）
                 purgeUserResiduals($delId);
                 $msg = 'user_deleted';
@@ -458,9 +463,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 if ($uu['id'] === $uid && ($uu['role'] ?? '') !== ROLE_SUPER_ADMIN) {
                     $oldRole = $uu['role'] ?? ROLE_USER;
                     $uu['role'] = $newRole;
+                    $__roleFields = ['role' => $newRole];
                     // 从站长角色降级/离开站长体系时清空归属关系；进入写作者时不强行分配站长
                     if (($uu['station_id'] ?? '') !== '' && $oldRole === ROLE_STATION_ADMIN && $newRole !== ROLE_STATION_ADMIN) {
                         $uu['station_id'] = '';
+                        $__roleFields['station_id'] = '';
                     }
                     auditLog('user_role_change', $uu['account'] ?? $uid, "修改权限: {$uu['nickname']} {$oldRole} → {$newRole}");
                     $msg = 'role_changed';
@@ -469,7 +476,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             unset($uu);
             if ($msg !== 'role_changed') $msg = 'role_invalid';
-            replaceAllUsers($users);
+            if ($msg === 'role_changed') ysmUserUpdate($uid, $__roleFields);
         }
     } elseif ($_POST['action'] === 'set_user_disabled') {
         // v2.11.4：禁用/启用账号（禁用后无法登录/评论/进后台，已登录会话立即失效）
@@ -484,7 +491,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
         }
         unset($uu);
-        replaceAllUsers($users);
+        if (in_array($msg, ['user_disabled', 'user_enabled'], true)) ysmUserUpdate($uid, ['disabled' => $disabled ? 1 : 0]);
     } elseif ($_POST['action'] === 'set_user_station') {
         // v2.11.5：超管设定写作者归属站长
         $uid = $_POST['user_id'] ?? '';
@@ -507,7 +514,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             unset($uu);
             if (!$found) { $msg = 'station_invalid'; }
-            else { replaceAllUsers($users); $msg = 'station_changed'; }
+            else { ysmUserUpdate($uid, ['station_id' => $stationId]); $msg = 'station_changed'; }
         }
     } elseif ($_POST['action'] === 'reset_password') {
         // v2.11.5：重置用户密码（生成随机强密码，仅本次显示给超管）
@@ -528,7 +535,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if (!$found) {
             $msg = 'reset_fail';
         } else {
-            replaceAllUsers($users);
+            ysmUserUpdate($uid, ['password' => $newHash]);
             // 新密码通过 session flash 传递（避免明文进 URL）
             $_SESSION['flash_reset_pwd'] = ['account' => $newAccountForFlash ?? '', 'pwd' => $newPwd];
             $msg = 'pwd_reset';
@@ -940,19 +947,21 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="super">
 <head>
+<script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.571') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
 </head>
 <body>
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()" aria-label="<?= t('admin.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('admin.001') ?>">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('admin.002') ?></div>
@@ -960,7 +969,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <span class="mobile-topbar-name"><?= t('admin.003') ?></span>
     </div>
 </div>
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<div class="sidebar-overlay" id="sidebarOverlay" data-ysm-click="toggleSidebar"></div>
 
 <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -1028,7 +1037,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
             <?= t('admin.476') ?>
         </a>
-        <a href="#" onclick="bindLogoutSubmit(event)" class="sidebar-link danger">
+        <a href="#" data-ysm-click="logout" class="sidebar-link danger">
             <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <?= t('admin.480') ?>
         </a>
@@ -1265,7 +1274,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         // 用户信息头（头像按角色色光环）
         $h .= '<div class="user-op-modal-user"><div class="user-op-avatar role-' . htmlspecialchars($roleKey) . '">' . $initial . '</div><div><div class="user-op-user-name">' . $name . '</div><div class="user-op-user-meta"><span>用户名: ' . $account . '</span><span class="role-badge role-' . htmlspecialchars($roleKey) . '">' . $roleLabel . '</span><span style="color:' . $statusColor . '">' . $statusTxt . '</span></div></div></div>';
         // 查看详情（只读，无需挑战码）
-        $h .= '<button type="button" class="user-op-item" data-detail=\'' . htmlspecialchars(json_encode($detail, JSON_UNESCAPED_UNICODE), ENT_QUOTES) . '\' onclick="ysmOpenUserDetail(this)"><span class="user-op-ic"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="user-op-txt">' . t('admin.020') . '</span></button>';
+        $h .= '<button type="button" class="user-op-item" data-detail=\'' . htmlspecialchars(json_encode($detail, JSON_UNESCAPED_UNICODE), ENT_QUOTES) . '\' data-ysm-click="ysmOpenUserDetail" data-ysm-args="[&quot;@this&quot;]"><span class="user-op-ic"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="user-op-txt">' . t('admin.020') . '</span></button>';
         // 权限设置
         $h .= '<div class="user-op-sep"></div><div class="user-op-head">' . t('admin.021') . '</div>';
         $h .= '<form method="post" class="need-challenge"><input type="hidden" name="csrf_token" value="' . $tok . '"><input type="hidden" name="action" value="set_user_role"><input type="hidden" name="user_id" value="' . $uid . '"><input type="hidden" name="challenge_code">';
@@ -1525,7 +1534,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                     ?>
                 </select>
             </div>
-            <div class="toggle-row" onclick="openRateLimitModal()" style="cursor:pointer">
+            <div class="toggle-row" data-ysm-click="openRateLimitModal" style="cursor:pointer">
                 <div><div class="toggle-label"><?= t('admin.047') ?></div><div class="toggle-desc"><?= t('admin.048') ?></div></div>
                 <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             </div>
@@ -1565,7 +1574,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="modal-box" style="max-width:420px;text-align:left">
             <div class="modal-head">
                 <div class="modal-title"><?= t('admin.047') ?></div>
-                <button class="modal-close" onclick="closeRateLimitModal()">&times;</button>
+                <button class="modal-close" data-ysm-click="closeRateLimitModal">&times;</button>
             </div>
             <div class="modal-body">
                 <p style="font-size:0.88em;color:var(--text-secondary);margin-bottom:16px;"><?= t('admin.055') ?></p>
@@ -1582,13 +1591,13 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                     <input class="form-input" type="number" name="max_registrations_per_ip" value="<?= $config['max_registrations_per_ip'] ?? 3 ?>" min="1" max="50">
                 </div>
                 <div class="modal-actions">
-                    <button type="button" class="btn btn-outline" onclick="closeRateLimitModal()"><?= t('admin.059') ?></button>
+                    <button type="button" class="btn btn-outline" data-ysm-click="closeRateLimitModal"><?= t('admin.059') ?></button>
                     <button type="submit" class="btn btn-primary"><?= t('admin.060') ?></button>
                 </div>
             </div>
         </div>
     </div>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     function openRateLimitModal() { document.getElementById('rateLimitModal').classList.add('active'); }
     function closeRateLimitModal() { document.getElementById('rateLimitModal').classList.remove('active'); }
     document.getElementById('rateLimitModal')?.addEventListener('click', function(e) { if (e.target === this) closeRateLimitModal(); });
@@ -1689,7 +1698,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                         <input type="hidden" name="challenge_code">
                         <button type="submit" class="btn-link danger" title="<?= t('admin.073') ?>"><?= t('admin.073') ?></button>
                     </form>
-                    <button type="button" class="btn-link" onclick="openBanEdit('<?= htmlspecialchars($ban['ip']) ?>', '<?= htmlspecialchars(json_encode($ban['types'] ?? [])) ?>')" title="<?= t('links.011') ?>"><?= t('links.011') ?></button>
+                    <button type="button" class="btn-link" data-ysm-click="openBanEdit" data-ysm-args='<?= htmlspecialchars(json_encode([$ban['ip'], json_encode($ban['types'] ?? [], JSON_UNESCAPED_UNICODE)]), ENT_QUOTES) ?>' title="<?= t('links.011') ?>"><?= t('links.011') ?></button>
                 </div>
             </div>
             <?php endforeach; ?>
@@ -1702,7 +1711,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="modal-box" style="max-width:400px">
             <div class="modal-head">
                 <div class="modal-title"><?= t('admin.074') ?></div>
-                <button class="modal-close" onclick="closeBanEdit()">&times;</button>
+                <button class="modal-close" data-ysm-click="closeBanEdit">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="ban-modal-ip" id="banModalIp"></div>
@@ -1724,14 +1733,14 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                         <label class="toggle"><input type="checkbox" name="types[]" value="login"><span class="slider"></span></label>
                     </div>
                     <div class="modal-actions">
-                        <button type="button" class="btn btn-outline" onclick="closeBanEdit()"><?= t('admin.059') ?></button>
+                        <button type="button" class="btn btn-outline" data-ysm-click="closeBanEdit"><?= t('admin.059') ?></button>
                         <button type="submit" class="btn btn-primary"><?= t('admin.022') ?></button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     function openBanEdit(ip, typesStr) {
         document.getElementById('banModalIp').textContent = ip;
         document.getElementById('banModalIpInput').value = ip;
@@ -1775,7 +1784,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <span class="toolbar-spacer"></span>
             <?php if ($unauthQ !== ''): ?><span class="result-count"><?= t('common.match_count', ['n' => $unauthData['total']]) ?></span><?php endif; ?>
             <?php if ($unauthData['total'] > 0): ?>
-            <form method="post" data-confirm="<?= htmlspecialchars(t('admin.078'), ENT_QUOTES) ?>" onsubmit="return ysmConfirm(this)">
+            <form method="post" data-confirm="<?= htmlspecialchars(t('admin.078'), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                 <input type="hidden" name="clear_unauth" value="1">
                 <button type="submit" class="btn btn-sm btn-outline" style="color:#ef4444;border-color:#fecaca"><?= t('admin.079') ?></button>
@@ -2029,7 +2038,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
     <div class="card" id="imageSection" style="display:<?= $bgType==='image'?'block':'none' ?>">
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><?= t('admin.098') ?></div>
         <?php if ($bgImage && $bgType==='image'): ?>
-        <div class="img-preview-thumb"><img src="../<?= htmlspecialchars($bgImage) ?>" alt="<?= t('admin.412') ?>"><button class="remove-img" onclick="removeBgImage()" title="<?= t('admin.339') ?>">&times;</button></div>
+        <div class="img-preview-thumb"><img src="../<?= htmlspecialchars($bgImage) ?>" alt="<?= t('admin.412') ?>"><button class="remove-img" data-ysm-click="removeBgImage" title="<?= t('admin.339') ?>">&times;</button></div>
         <?php endif; ?>
         <form method="post" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
@@ -2037,7 +2046,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 <div class="upload-text"><?= t('admin.099') ?></div>
                 <div class="upload-hint"><?= t('admin.100') ?></div>
-                <input type="file" name="bg_image" accept="image/jpeg,image/png,image/gif,image/webp" onchange="if(this.files.length)this.form.submit()">
+                <input type="file" name="bg_image" accept="image/jpeg,image/png,image/gif,image/webp" data-ysm-change="autoSubmit">
             </div>
         </form>
         <input type="hidden" id="bgImagePath" value="<?= htmlspecialchars($bgImage) ?>">
@@ -2048,7 +2057,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <label class="form-label"><?= t('admin.102') ?></label>
             <div class="api-url-group">
                 <input class="form-input" type="url" id="bgApiUrl" value="<?= htmlspecialchars($bgApiUrl) ?>" placeholder="<?= htmlspecialchars(FIXED_IMG_API) ?>">
-                <button class="btn btn-sm btn-outline" type="button" onclick="testApiUrl()"><?= t('admin.103') ?></button>
+                <button class="btn btn-sm btn-outline" type="button" data-ysm-click="testApiUrl"><?= t('admin.103') ?></button>
             </div>
         </div>
         <div id="apiTestResult" style="margin-top:8px"></div>
@@ -2060,7 +2069,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <label class="form-label"><?= t('admin.105') ?></label>
             <div class="api-url-group">
                 <input class="form-input" type="url" id="cardCoverApiInput" value="<?= htmlspecialchars($cardCoverApi) ?>" placeholder="<?= htmlspecialchars(FIXED_IMG_API) ?>">
-                <button class="btn btn-sm btn-outline" type="button" onclick="testCardCoverApi()"><?= t('admin.103') ?></button>
+                <button class="btn btn-sm btn-outline" type="button" data-ysm-click="testCardCoverApi"><?= t('admin.103') ?></button>
             </div>
             <p class="form-hint"><?= t('admin.106') ?></p>
         </div>
@@ -2112,7 +2121,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <input type="hidden" name="music_cookies" id="formMusicNetCookie" value="<?= htmlspecialchars($config['music_cookies'] ?? '') ?>">
         <input type="hidden" name="bg_music_enabled" id="formBgMusicEnabled" value="<?= !empty($config['bg_music_enabled']) ? '1' : '' ?>">
         <div style="display:flex;justify-content:flex-end;gap:10px">
-            <button type="button" class="btn btn-outline" onclick="resetBg()"><?= t('admin.113') ?></button>
+            <button type="button" class="btn btn-outline" data-ysm-click="resetBg"><?= t('admin.113') ?></button>
             <button type="submit" class="btn btn-primary"><?= t('admin.061') ?></button>
         </div>
     </form>
@@ -2170,15 +2179,15 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <div class="upload-text"><?= t('admin.122') ?></div>
             <div class="upload-hint"><?= t('admin.123') ?></div>
-            <input type="file" name="custom_font" accept=".ttf,.otf,.woff,.woff2" onchange="if(this.files.length)this.form.submit()">
+            <input type="file" name="custom_font" accept=".ttf,.otf,.woff,.woff2" data-ysm-change="autoSubmit">
         </div>
         <?php if ($customFontName !== ''): ?>
         <div style="margin-top:10px">
-            <button type="submit" class="btn btn-outline" name="_font_remove" value="1" data-confirm="<?= htmlspecialchars(t('admin.124'), ENT_QUOTES) ?>" onclick="return ysmConfirm(this)"><?= t('admin.125') ?></button>
+            <button type="submit" class="btn btn-outline" name="_font_remove" value="1" data-confirm="<?= htmlspecialchars(t('admin.124'), ENT_QUOTES) ?>" data-ysm-click="confirm"><?= t('admin.125') ?></button>
         </div>
         <?php endif; ?>
     </form>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     (function() {
         var typeCards = document.querySelectorAll('.bg-type-card[data-type]');
         var imageSection = document.getElementById('imageSection');
@@ -2291,8 +2300,8 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             </div>
         </div>
     </div>
-    <script src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
-    <script src="../js/links-admin.js?v=<?= @filemtime(__DIR__ . '/../js/links-admin.js') ?>"></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="../js/fp.js?v=<?= @filemtime(__DIR__ . '/../js/fp.js') ?>"></script>
+    <script nonce="<?= ysmCspNonceValue() ?>" src="../js/links-admin.js?v=<?= @filemtime(__DIR__ . '/../js/links-admin.js') ?>"></script>
 
     <?php elseif ($tab === 'update'): ?>
     <div class="page-header">
@@ -2314,7 +2323,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <div class="version-label"><?= (($config['update_channel'] ?? 'stable') === 'beta') ? '测试版' : '正式版' ?></div>
             </div>
             <div>
-                <button class="btn btn-primary" onclick="checkUpdate()" id="checkUpdateBtn">
+                <button class="btn btn-primary" data-ysm-click="checkUpdate" id="checkUpdateBtn">
                     <svg viewBox="0 0 24 24" width="14" height="14"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                     <?= t('admin.491') ?>
                 </button>
@@ -2327,8 +2336,8 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
     <div class="card">
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><?= t('admin.041') ?></div>
         <div class="channel-tabs">
-            <div class="channel-tab <?= ($config['update_channel'] ?? 'stable') === 'stable' ? 'active' : '' ?>" data-channel="stable" onclick="switchChannel('stable')"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><?= t('admin.201') ?></div>
-            <div class="channel-tab <?= ($config['update_channel'] ?? '') === 'beta' ? 'active' : '' ?>" data-channel="beta" onclick="switchChannel('beta')"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><?= t('admin.200') ?></div>
+            <div class="channel-tab <?= ($config['update_channel'] ?? 'stable') === 'stable' ? 'active' : '' ?>" data-channel="stable" data-ysm-click="switchChannel" data-ysm-args='["stable"]'><svg viewBox="0 0 24 24" width="16" height="16"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><?= t('admin.201') ?></div>
+            <div class="channel-tab <?= ($config['update_channel'] ?? '') === 'beta' ? 'active' : '' ?>" data-channel="beta" data-ysm-click="switchChannel" data-ysm-args='["beta"]'><svg viewBox="0 0 24 24" width="16" height="16"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><?= t('admin.200') ?></div>
         </div>
         <!-- v3.2.4：更新方式与更新包类型详细说明（面向小白，三种通道一目了然） -->
         <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;font-size:0.88em;color:var(--text-secondary);line-height:1.8">
@@ -2380,11 +2389,11 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <p id="pkgHint" style="color:var(--text-muted);font-size:0.82em;margin-top:10px"></p>
             </div>
             <div style="margin-top:16px;display:flex;gap:12px;flex-wrap:wrap">
-                <button class="btn btn-primary" onclick="showChallengeModal()" id="startUpdateBtn">
+                <button class="btn btn-primary" data-ysm-click="showChallengeModal" id="startUpdateBtn">
                     <svg viewBox="0 0 24 24" width="14" height="14"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                     <?= t('admin.490') ?>
                 </button>
-                <button class="btn btn-secondary" onclick="document.getElementById('uploadPkgInput').click()">
+                <button class="btn btn-secondary" data-ysm-click="clickId" data-ysm-args='["uploadPkgInput"]'>
                     <svg viewBox="0 0 24 24" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <?= t('admin.494') ?>
                 </button>
@@ -2409,7 +2418,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><?= t('admin.186') ?></div>
         <p style="color:var(--text-secondary);margin-bottom:12px"><?= t('admin.187') ?></p>
         <div>
-            <button class="btn btn-secondary" onclick="document.getElementById('uploadPkgInput').click()">
+            <button class="btn btn-secondary" data-ysm-click="clickId" data-ysm-args='["uploadPkgInput"]'>
                 <svg viewBox="0 0 24 24" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 <?= t('admin.494') ?>
             </button>
@@ -2429,10 +2438,10 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
     <!-- 更新历史 -->
     <div class="card">
         <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><?= t('admin.191') ?></div>
-        <form class="log-toolbar" onsubmit="return loadBackupHistory(1, document.getElementById('backupSearchInput').value)">
+        <form class="log-toolbar" data-ysm-submit="backupSearch">
             <input type="text" class="form-input" id="backupSearchInput" placeholder="<?= t('admin.192') ?>" autocomplete="off">
             <button type="submit" class="btn btn-sm btn-primary"><?= t('admin.009') ?></button>
-            <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('backupSearchInput').value='';loadBackupHistory(1,'')"><?= t('admin.193') ?></button>
+            <button type="button" class="btn btn-sm btn-outline" data-ysm-click="backupSearchClear"><?= t('admin.193') ?></button>
             <span class="toolbar-spacer"></span>
             <span class="page-info" id="backupPageInfo"></span>
         </form>
@@ -2442,7 +2451,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <div id="backupPager"></div>
     </div>
 
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     var currentUpdateStatus = null;
     var updatePollTimer = null;
     var pendingUpdateVersion = '';
@@ -2524,7 +2533,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                         oh += '<div style="display:flex;align-items:center;gap:10px;padding:6px 0">' +
                               '<span style="flex:1">' + o.option_label + ' · <strong>v' + o.latest_version + '</strong>' +
                               (String(o.latest_version) === String(d.current_version) ? ' <span style="color:var(--text-muted)">' + TK('admin.216') + '</span>' : '') +
-                              '</span><button class="btn btn-secondary" type="button" onclick="pickOption(' + i + ')">' + TK('admin.217') + '</button></div>';
+                              '</span><button class="btn btn-secondary" type="button" data-ysm-click="pickOption" data-ysm-args="[' + i + ']">' + TK('admin.217') + '</button></div>';
                     });
                     oh += '</div>';
                     resultDiv.innerHTML += oh;
@@ -2865,7 +2874,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             html += '<div class="pagination-btns">';
             var mkBtn = function(pg, label, title, current) {
                 if (current) return '<span class="page-btn current" title="' + title + '">' + label + '</span>';
-                return '<a class="page-btn" data-page="' + pg + '" href="javascript:void(0)" title="' + title + '">' + label + '</a>';
+                return '<a class="page-btn" data-page="' + pg + '" href="#" title="' + title + '">' + label + '</a>';
             };
             html += mkBtn(1, '« ' + TK('admin.238'), TK('admin.238'), false);
             html += mkBtn(Math.max(1, page - 1), '‹ ' + TK('admin.239'), TK('admin.239'), false);
@@ -2889,6 +2898,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         pager.innerHTML = html + '</nav>';
         // 事件委托（click: 页码按钮/跳转按钮；change: 每页条数/页码输入）
         pager.onclick = function(e) {
+            e.preventDefault();
             var target = e.target;
             while (target && target !== pager && !(target.getAttribute && target.getAttribute('data-page'))) target = target.parentNode;
             if (target && target !== pager && target.getAttribute('data-page')) {
@@ -3082,7 +3092,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             <?php endif; ?>
         </table></div>
         <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
-            <button class="btn btn-primary" onclick="hfishSync()" id="hfishSyncBtn">
+            <button class="btn btn-primary" data-ysm-click="hfishSync" id="hfishSyncBtn">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                 <?= t('admin.493') ?>
             </button>
@@ -3113,7 +3123,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <?php endif; ?>
         <?= renderPager($hfishData, 'hfish_page', ['tab' => 'hfish'], 'hfish_per_page') ?>
     </div>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     function hfishSync() {
         var btn = document.getElementById('hfishSyncBtn');
         var msg = document.getElementById('hfishSyncMsg');
@@ -3212,7 +3222,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
             </div>
         </form>
         <div style="margin-top:14px">
-            <button class="btn btn-secondary" onclick="testSmtpMail()"><?= t('admin.300') ?></button>
+            <button class="btn btn-secondary" data-ysm-click="testSmtpMail"><?= t('admin.300') ?></button>
             <span style="color:var(--text-muted);font-size:0.82em;margin-left:8px"><?= t('admin.301') ?></span>
         </div>
         <div id="smtpTestResult" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:0.9em"></div>
@@ -3230,7 +3240,7 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
         <p style="color:var(--text-muted);font-size:0.82em;margin-top:8px"><?= t('admin.304') ?></p>
     </div>
 
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     function testSmtpMail() {
         var code = prompt(TK('admin.305'));
         if (!code) return;
@@ -3500,11 +3510,11 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
 </div>
 
     <!-- 挑战码弹窗（全局：tab 链外，所有 tab 的敏感操作均可弹出） -->
-    <div class="modal-overlay" id="challengeModal" style="display:none" onclick="if(event.target===this)closeChallengeModal()">
+    <div class="modal-overlay" id="challengeModal" style="display:none" data-ysm-click="backdropClose" data-ysm-args='["closeChallengeModal"]'>
         <div class="modal-box" style="max-width:420px">
             <div class="modal-head">
                 <div class="modal-title"><?= t('admin.344') ?></div>
-                <button class="modal-close" onclick="closeChallengeModal()" aria-label="<?= t('admin.345') ?>">&times;</button>
+                <button class="modal-close" data-ysm-click="closeChallengeModal" aria-label="<?= t('admin.345') ?>">&times;</button>
             </div>
             <div class="modal-body">
                 <p style="color:var(--text-secondary);margin-bottom:16px"><?= t('admin.346') ?></p>
@@ -3517,35 +3527,35 @@ $customFontName = (string)($config['custom_font_name'] ?? '');
                 <div id="challengeError" style="color:var(--danger);margin-top:8px;display:none"></div>
             </div>
             <div class="modal-footer">
-                <button class="btn btn-secondary" onclick="closeChallengeModal()"><?= t('admin.059') ?></button>
-                <button class="btn btn-primary" onclick="submitChallenge()" id="submitChallengeBtn"><?= t('admin.350') ?></button>
+                <button class="btn btn-secondary" data-ysm-click="closeChallengeModal"><?= t('admin.059') ?></button>
+                <button class="btn btn-primary" data-ysm-click="submitChallenge" id="submitChallengeBtn"><?= t('admin.350') ?></button>
             </div>
         </div>
     </div>
 
     <!-- v2.11.5：用户详情弹窗（只读，展示完整资料 + 关联统计） -->
-    <div class="modal-overlay" id="userDetailModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-overlay" id="userDetailModal" style="display:none" data-ysm-click="backdropHide">
         <div class="modal-box user-detail-box">
             <div class="modal-head">
                 <div class="modal-title" id="udTitle"><?= t('admin.351') ?></div>
-                <button class="modal-close" onclick="document.getElementById('userDetailModal').style.display='none'">&times;</button>
+                <button class="modal-close" data-ysm-click="hideId" data-ysm-args='["userDetailModal"]'>&times;</button>
             </div>
             <div class="modal-body" id="udBody"></div>
         </div>
     </div>
 
     <!-- v3.0.3：用户操作独立菜单弹窗（⋯ → 单例 modal，与弹窗体系统一） -->
-    <div class="modal-overlay" id="userOpModal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-overlay" id="userOpModal" style="display:none" data-ysm-click="backdropHide">
         <div class="modal-box user-op-modal-box">
             <div class="modal-head">
                 <div class="modal-title"><?= t('admin.352') ?></div>
-                <button class="modal-close" onclick="document.getElementById('userOpModal').style.display='none'" aria-label="<?= t('admin.345') ?>">&times;</button>
+                <button class="modal-close" data-ysm-click="hideId" data-ysm-args='["userOpModal"]' aria-label="<?= t('admin.345') ?>">&times;</button>
             </div>
             <div class="modal-body" id="userOpBody"></div>
         </div>
     </div>
 
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.1：统一确认——文案由服务端 t() 写进 data-confirm，避免在 JS 里调 PHP 的 t() 导致 ReferenceError（确认被跳过）
 function ysmConfirm(el) {
     var m = (el && el.getAttribute) ? (el.getAttribute('data-confirm') || '') : '';
@@ -3626,7 +3636,7 @@ function ysmOpenUserDetail(btn) {
     document.getElementById('userDetailModal').style.display = 'flex';
 }
 </script>
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.6：环境指纹上报——完整指纹 + 稳定指纹（X-FpS）；失败重试 1 次，仍失败才提示
 (function() {
     function fpFnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return ('00000000' + (h >>> 0).toString(16)).slice(-8); }

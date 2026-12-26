@@ -2,6 +2,8 @@
 require_once __DIR__ . '/utils.php';
 // v6.1.0：服务端输出层 i18n
 secureSessionStart();
+// v6.4.9：严格 CSP（script-src nonce + strict-dynamic）
+ysmCspSendHeader();
 
 // 权限检查：**仅站长与写作者**可访问（超管管站点、不参与文章管理——checkRole 是层级匹配，
 // 这里必须按精确角色判断，否则超管会因层级更高而通过）
@@ -24,6 +26,29 @@ if (!validateBackendUser()) {
 if (backendSessionExpired()) {
     clearBackendSession();
     header('Location: /?admin_login=1&expired=1');
+    exit;
+}
+// v6.4.9：与三个后台一致的会话纵深校验——升级前旧会话 / 已被新登录踢旧（token_version 变化）一律拒绝。
+// 修复：此前 sc.php 仅校验角色与 24h 后台会话，旧浏览器仍可继续保存/删除文章。
+if (empty($_SESSION['cmt_fp']) || !isset($_SESSION['cmt_tv']) || (int)$_SESSION['cmt_tv'] !== getUserTV($_SESSION['cmt_user']['id'] ?? '')) {
+    $__kicked = !empty($_SESSION['cmt_fp']) && isset($_SESSION['cmt_tv'])
+        && (int)$_SESSION['cmt_tv'] !== getUserTV($_SESSION['cmt_user']['id'] ?? '');
+    session_unset();
+    session_destroy();
+    header('Location: /?admin_login=1&' . ($__kicked ? 'kicked=1' : 'env=1'));
+    exit;
+}
+
+// v6.4.9：后台写操作环境校验（与 station/author/admin dashboard 同口径）。
+// 页面加载后由下方环境指纹脚本向 api.php?action=fp_report 上报，一致才置 cmt_fp_ok=1。
+function requireAdminEnv() {
+    if (!empty($_SESSION['cmt_fp_ok'])) return true;
+    if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest') {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success' => false, 'error' => tn('admin.err_env_invalid'), 'env_invalid' => true], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    header('Location: /?admin_login=1&env=1');
     exit;
 }
 $isStationAdmin = checkRole(ROLE_STATION_ADMIN);
@@ -56,6 +81,7 @@ if (isset($_POST['delete_file']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: sc.php?csrf=1');
         exit;
     }
+    requireAdminEnv();
     $victimFile = basename($_POST['delete_file']);
     $victimPath = $articlesDir . '/' . $victimFile;
     if (file_exists($victimPath) && strtolower(pathinfo($victimFile, PATHINFO_EXTENSION)) === 'md') {
@@ -87,6 +113,7 @@ if (isset($_FILES['rich_zip']) && ($_FILES['rich_zip']['error'] ?? -1) === UPLOA
         header('Location: sc.php?rich_zip=csrf_error');
         exit;
     }
+    requireAdminEnv();
     if ($_FILES['rich_zip']['size'] > 80 * 1024 * 1024) {
         header('Location: sc.php?rich_zip=too_large');
         exit;
@@ -195,6 +222,7 @@ if (isset($_FILES['rich_zip']) && ($_FILES['rich_zip']['error'] ?? -1) === UPLOA
                 if ($pubStatusRich === 'draft') unset($frontMatter['publish_at']);
                 $text = preg_replace('/^<!--META.*?-->/s', "<!--META" . json_encode($frontMatter, JSON_UNESCAPED_UNICODE) . "-->", $text, 1);
             }
+            $text = ysmNormalizeImportedArticleMeta($text, $myId, $myNick);
             if (file_put_contents($articlesDir . '/' . $destName, $text, LOCK_EX)) {
                 $tally['md']++;
             }
@@ -246,6 +274,7 @@ if ((isset($_FILES['markdown_file']) || isset($_POST['content']) || isset($_POST
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         $saveErr = 'csrf_error';
     } else {
+        requireAdminEnv();
         $docTitle = $_POST['title'] ?? '';
         $cat = $_POST['category'] ?? '';
         $tagStr = $_POST['tags'] ?? '';
@@ -304,6 +333,7 @@ if ((isset($_FILES['markdown_file']) || isset($_POST['content']) || isset($_POST
                             $metaJsonStr = json_encode(['category' => $cat, 'tags' => $tagStr, 'excerpt' => $digest, 'author' => $writer, 'author_id' => $myId, 'license' => $licenseName, 'licenseUrl' => ($licenseUrls[$licenseName] ?? '')], JSON_UNESCAPED_UNICODE);
                             $docBody = "<!--META" . $metaJsonStr . "-->\n" . $docBody;
                         }
+                        $docBody = ysmNormalizeImportedArticleMeta($docBody, $myId, $myNick);
                         if (file_put_contents($articlesDir . '/' . $destName, $docBody, LOCK_EX)) {
                             $importedCount++;
                         }
@@ -367,10 +397,21 @@ if ((isset($_FILES['markdown_file']) || isset($_POST['content']) || isset($_POST
                     if (!mayManageArticle(readArticleMeta($destPath))) {
                         $saveErr = tn('editor.086');
                         logUnauthorized('越权尝试编辑文章: ' . $destLeaf);
-                    } elseif (file_put_contents($destPath, $finalBody, LOCK_EX)) {
-                        $saveOk = tn('editor.083');
-                        auditLog('article_update', $destLeaf, '更新文档: ' . $docTitle);
-                    } else { $saveErr = tn('admin.err_save_failed'); }
+                    } else {
+                        // v6.4.9：编辑保留原作者归属（只有新建才把 author_id 写成当前用户）。
+                        // 避免站长编辑写作者文章后“文章变站长的、原写作者失去管理权”。
+                        $__origMeta = readArticleMeta($destPath);
+                        if (!empty($__origMeta)) {
+                            if (array_key_exists('author_id', $__origMeta)) $frontMatter['author_id'] = $__origMeta['author_id'];
+                            else unset($frontMatter['author_id']);
+                            if (array_key_exists('author', $__origMeta)) $frontMatter['author'] = $__origMeta['author'];
+                            $finalBody = "<!--META" . json_encode($frontMatter, JSON_UNESCAPED_UNICODE) . "-->\n" . $text;
+                        }
+                        if (file_put_contents($destPath, $finalBody, LOCK_EX)) {
+                            $saveOk = tn('editor.083');
+                            auditLog('article_update', $destLeaf, '更新文档: ' . $docTitle);
+                        } else { $saveErr = tn('admin.err_save_failed'); }
+                    }
                 } else { $saveErr = tn('editor.084'); }
             } else {
                 if ($uploadedFile && $uploadedFile['error'] === UPLOAD_ERR_OK) {
@@ -475,14 +516,39 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="station">
 <head>
+<script src="vendor/purify.min.js?v=<?= @filemtime(__DIR__ . '/vendor/purify.min.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+<script src="js/ysm-sanitize.js?v=<?= @filemtime(__DIR__ . '/js/ysm-sanitize.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+<script src="js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.509') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <meta name="csrf-token" content="<?= htmlspecialchars(generateCsrfToken()) ?>">
 <link rel="stylesheet" href="css/admin.css?v=<?= @filemtime(__DIR__ . '/css/admin.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案运行时翻译 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/ysm-fp.js?v=<?= @filemtime(__DIR__ . '/js/ysm-fp.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">
+// v6.4.9：与三个后台一致的“环境上报”校验——上报成功才允许本页所有 POST 写操作（requireAdminEnv）。
+(function () {
+    var tries = 0;
+    function report() {
+        fetch('/api.php?action=fp_report', {
+            method: 'POST',
+            headers: {
+                'X-Fp': window.ysmGetFp ? window.ysmGetFp() : '',
+                'X-FpS': window.ysmGetStableFp ? window.ysmGetStableFp() : '',
+                'X-CSRF-Token': '<?= generateCsrfToken() ?>'
+            }
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.success) return;
+            if (tries++ < 1) setTimeout(report, 800);
+        }).catch(function () { if (tries++ < 1) setTimeout(report, 800); });
+    }
+    report();
+})();
+</script>
 </head>
 <body>
 
@@ -512,7 +578,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
             <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             <?= t('admin.504') ?>
         </a>
-        <a href="#" onclick="bindLogoutSubmit(event)" class="sidebar-link danger">
+        <a href="#" data-ysm-click="logout" class="sidebar-link danger">
             <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <?= t('admin.480') ?>
         </a>
@@ -632,7 +698,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                 <div class="form-group">
                     <label class="form-label"><?= t('editor.026') ?></label>
                     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-                        <select class="form-select" id="richPublishStatus" onchange="var r=document.getElementById('richPublishAtRow'); if(r) r.style.display=this.value==='scheduled'?'flex':'none'">
+                        <select class="form-select" id="richPublishStatus" data-ysm-change="publishStatus">
                             <option value="published"><?= t('editor.027') ?></option>
                             <option value="draft"><?= t('editor.028') ?></option>
                             <option value="scheduled"><?= t('editor.029') ?></option>
@@ -693,7 +759,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label"><?= t('editor.026') ?></label>
-                    <select class="form-select" name="publish_status" onchange="this.form.querySelector('.publish-at-row').style.display = this.value==='scheduled' ? 'flex' : 'none'">
+                    <select class="form-select" name="publish_status" data-ysm-change="publishStatus">
                         <option value="published" selected><?= t('editor.027') ?></option>
                         <option value="draft"><?= t('editor.036') ?></option>
                         <option value="scheduled"><?= t('editor.029') ?></option>
@@ -754,12 +820,12 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
     <div class="modal-box" style="max-width:380px">
         <div class="modal-head">
             <div class="modal-title"><?= t('editor.045') ?></div>
-            <button class="modal-close" onclick="closeModalById('deleteModal')">&times;</button>
+            <button class="modal-close" data-ysm-click="closeModalById" data-ysm-args='["deleteModal"]'>&times;</button>
         </div>
         <div class="modal-body">
             <p id="deleteModalText" style="font-size:0.92em;color:var(--text-secondary);margin-bottom:18px"><?= t('editor.046') ?></p>
             <div class="modal-actions">
-                <button class="btn btn-outline" onclick="closeModalById('deleteModal')"><?= t('editor.047') ?></button>
+                <button class="btn btn-outline" data-ysm-click="closeModalById" data-ysm-args='["deleteModal"]'><?= t('editor.047') ?></button>
                 <form method="post" style="display:inline">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
                     <input type="hidden" name="delete_file" id="deleteConfirmFile">
@@ -775,7 +841,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
     <div class="modal-box" style="max-width:720px;max-height:90vh;overflow-y:auto">
         <div class="modal-head">
             <div class="modal-title"><?= t('editor.048') ?><span id="editFileName" style="font-weight:400;color:var(--text-muted);font-size:0.82em"></span></div>
-            <button class="modal-close" onclick="closeModalById('editModal')" aria-label="<?= t('editor.049') ?>">&times;</button>
+            <button class="modal-close" data-ysm-click="closeModalById" data-ysm-args='["editModal"]' aria-label="<?= t('editor.049') ?>">&times;</button>
         </div>
         <div class="modal-body">
             <form method="post" enctype="multipart/form-data">
@@ -838,7 +904,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                 <div class="form-row">
                     <div class="form-group">
                         <label class="form-label"><?= t('editor.026') ?></label>
-                        <select class="form-select" name="publish_status" id="editPublishStatus" onchange="var r=this.closest('form').querySelector('.edit-publish-at-row');if(r)r.style.display=this.value==='scheduled'?'flex':'none'">
+                        <select class="form-select" name="publish_status" id="editPublishStatus" data-ysm-change="publishStatus">
                             <option value="published"><?= t('editor.027') ?></option>
                             <option value="draft"><?= t('editor.036') ?></option>
                             <option value="scheduled"><?= t('editor.029') ?></option>
@@ -860,7 +926,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
                 <?php endif; ?>
                 <div class="modal-actions">
                     <button type="submit" class="btn btn-primary"><?= t('editor.057') ?></button>
-                    <button type="button" class="btn btn-outline" onclick="closeModalById('editModal')"><?= t('editor.047') ?></button>
+                    <button type="button" class="btn btn-outline" data-ysm-click="closeModalById" data-ysm-args='["editModal"]'><?= t('editor.047') ?></button>
                 </div>
             </form>
         </div>
@@ -870,7 +936,7 @@ $siteTitle = loadSiteConfig()['site_title'] ?? 'You Super Markdown';
 <?php // v6.4.0：AI 抽屉挂载点（beta 独有；master 无 lib/ai/ 时自动跳过） ?>
 <?php if (is_file(__DIR__ . '/lib/ai/views/drawer.php')) include __DIR__ . '/lib/ai/views/drawer.php'; ?>
 
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
 // v6.3.20：弹窗统一挂到 body —— 避免被编辑器左右栏的层叠上下文/包含块限制，
 //           导致遮罩只盖住一部分、右侧内容仍高亮。
 (function () {
@@ -1074,7 +1140,11 @@ document.getElementById('editContent')?.addEventListener('input', function() {
         fd.append('image', file);
         fetch('api.php?action=article_image_upload', {
             method: 'POST',
-            headers: { 'X-CSRF-Token': csrf },
+            headers: {
+                'X-CSRF-Token': csrf,
+                'X-Fp': window.ysmGetFp ? window.ysmGetFp() : '',
+                'X-FpS': window.ysmGetStableFp ? window.ysmGetStableFp() : ''
+            },
             body: fd
         }).then(function(r) { return r.json(); }).then(function(d) {
             if (!d.success) { hint.textContent = TK('editor.069') + (d.error || TK('editor.070')); return; }
@@ -1109,7 +1179,11 @@ document.getElementById('editContent')?.addEventListener('input', function() {
         fd.append('video', file);
         fetch('api.php?action=article_video_upload', {
             method: 'POST',
-            headers: { 'X-CSRF-Token': csrf },
+            headers: {
+                'X-CSRF-Token': csrf,
+                'X-Fp': window.ysmGetFp ? window.ysmGetFp() : '',
+                'X-FpS': window.ysmGetStableFp ? window.ysmGetStableFp() : ''
+            },
             body: fd
         }).then(function(r) { return r.json(); }).then(function(d) {
             if (!d.success) { hint.textContent = TK('editor.069') + (d.error || TK('editor.070')); return; }
@@ -1168,9 +1242,9 @@ document.querySelectorAll('.delete-article-btn').forEach(function(btn) {
 });
 </script>
 <?php // v6.4.0：AI 编辑器脚本挂载点（beta 独有；master 无该文件时自动跳过） ?>
-<?php if (is_file(__DIR__ . '/js/ai-editor.js')): ?><script src="js/ai-editor.js?v=<?= @filemtime(__DIR__ . '/js/ai-editor.js') ?>"></script><?php endif; ?>
+<?php if (is_file(__DIR__ . '/js/ai-editor.js')): ?><script nonce="<?= ysmCspNonceValue() ?>" src="js/ai-editor.js?v=<?= @filemtime(__DIR__ . '/js/ai-editor.js') ?>"></script><?php endif; ?>
 <!-- v6.3.2：Markdown 正文预览；v6.3.6：图表统一走 mermaid-loader（预加载 + 本地 SVG 缓存） -->
-<script src="js/mermaid-loader.js?v=<?= @filemtime(__DIR__ . '/js/mermaid-loader.js') ?>"></script>
-<script src="js/md-preview.js?v=<?= @filemtime(__DIR__ . '/js/md-preview.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/mermaid-loader.js?v=<?= @filemtime(__DIR__ . '/js/mermaid-loader.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/md-preview.js?v=<?= @filemtime(__DIR__ . '/js/md-preview.js') ?>"></script>
 </body>
 </html>

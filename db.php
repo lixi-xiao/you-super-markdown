@@ -7,7 +7,8 @@
 // 注意：本文件被 utils.php require_once，所有读写函数复用同一个连接。
 // ============================================================
 
-define('YSM_DB_FILE', __DIR__ . '/data/ysm.db');
+// v6.4.9：允许测试用 YSM_DB_FILE 指向临时库（生产默认不变）
+define('YSM_DB_FILE', getenv('YSM_DB_FILE') ?: __DIR__ . '/data/ysm.db');
 
 /**
  * 获取 PDO 单例（含 schema 初始化）
@@ -35,6 +36,9 @@ function db() {
 function db_init_schema($pdo) {
     // v5.0.0：schema 一次成型——原 qq 列更名 account；email/disabled/last_login/login_count/tv 直接内建，
     // 不再使用 ALTER TABLE 增量补丁（4.x 老库的补列由 ysm-migrate 负责）。
+    // v6.4.9：schema_meta 必须在首次读取（v620 用户名索引迁移检查）之前存在，
+    // 否则全新空库（测试库/新装）在 db_init_schema 中段就会 "no such table: schema_meta"。
+    $pdo->exec('CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         account TEXT UNIQUE,

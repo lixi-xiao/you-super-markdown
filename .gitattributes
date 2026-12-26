@@ -15,3 +15,8 @@
 *.gz binary
 *.zip binary
 *.sig binary
+
+# v6.4.9：源码仓库内的测试/CI/本地配置不进入更新包（git archive 遵守 export-ignore）
+/app-config.json export-ignore
+/tests export-ignore
+/.github export-ignore

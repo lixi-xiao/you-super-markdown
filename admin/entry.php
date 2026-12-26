@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../utils.php';
 // v6.1.0：服务端输出层 i18n
 secureSessionStart();
+ysmCspSendHeader();
 
 // v3.0.8 统一安全入口：扫描器 UA 黑名单检测（命中返回 403 + 记录 + 封禁来源 IP）
 runRequestSecurityCheck();
@@ -210,6 +211,8 @@ if (!$needDeviceVerify && is_array($pendingNow)
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>" data-admin="super">
 <head>
+<script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.464') ?></title>
@@ -217,8 +220,8 @@ if (!$needDeviceVerify && is_array($pendingNow)
 <link rel="stylesheet" href="/css/tw.min.css?v=<?= @filemtime(__DIR__ . '/../css/tw.min.css') ?>">
 <link rel="stylesheet" href="/css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案运行时翻译 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
 </head>
 <body id="adminEntryPage" class="entry-page">
     <div class="entry-card">
@@ -287,7 +290,7 @@ if (!$needDeviceVerify && is_array($pendingNow)
             <?php endif; ?>
         </div>
     </div>
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
     // v4.5.0：OTP 登录环境指纹——提交前计算并写入隐藏字段（与服务端绑定比对，换环境即失效）
     (function() {
         function fpFnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return ('00000000' + (h >>> 0).toString(16)).slice(-8); }

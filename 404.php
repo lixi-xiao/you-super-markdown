@@ -1,6 +1,7 @@
 <?php http_response_code(404);
 require_once __DIR__ . '/utils.php';
 require_once __DIR__ . '/lib/i18n.php';
+ysmCspSendHeader();
 // v6.1.0：服务端输出层 i18n
 $siteCfg = loadSiteConfig();
 $siteName = $siteCfg['site_title'] ?? 'You Super Markdown';
@@ -13,11 +14,13 @@ $bgCardOpacity = intval($siteCfg['bg_card_opacity'] ?? 100);?>
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>" data-theme="light">
 <head>
+<script src="js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars('404 - 页面未找到 · ' . $siteName, ENT_QUOTES, 'UTF-8') ?></title>
     <!-- v4.0.0：深色模式跟随系统——在 CSS 加载前同步设置 data-theme，避免闪白（与主站一致） -->
-    <script>
+    <script nonce="<?= ysmCspNonceValue() ?>">
         (function() {
             try {
                 var saved = localStorage.getItem('md-theme');
@@ -34,7 +37,7 @@ $bgCardOpacity = intval($siteCfg['bg_card_opacity'] ?? 100);?>
     <link rel="stylesheet" href="/css/style.css?v=<?= @filemtime(__DIR__ . '/css/style.css') ?>">
 </head>
 <body id="notFoundPage" data-bg-type="<?= htmlspecialchars($bgType) ?>" data-bg-image="<?= htmlspecialchars($bgImage) ?>" data-bg-api-url="<?= htmlspecialchars($bgApi) ?>" data-bg-blur="<?= htmlspecialchars($bgBlur) ?>" data-bg-blur-level="<?= $bgBlurLevel ?>" data-bg-card-opacity="<?= $bgCardOpacity ?>" style="padding-left:0">
-<script>
+<script nonce="<?= ysmCspNonceValue() ?>">
     // v4.1.0：404 页无侧边栏，覆盖 style.css 宽屏 body{padding-left:280px}（否则整页右移 280px 不居中）
     // v4.0.0：背景应用（与 js/main.js applyBg 同一逻辑，404 页不加载 main.js 故内联）
     (function() {
@@ -79,7 +82,7 @@ $bgCardOpacity = intval($siteCfg['bg_card_opacity'] ?? 100);?>
                 <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
                 <?= t('home.046') ?>
             </a>
-            <button type="button" class="btn btn-outline" onclick="history.length > 1 ? history.back() : location.href='/'">
+            <button type="button" class="btn btn-outline" data-ysm-click="back">
                 <svg viewBox="0 0 24 24"><polyline points="11 17 6 12 11 7"/><line x1="18" y1="12" x2="6" y2="12"/></svg>
                 <?= t('err.003') ?>
             </button>
@@ -87,7 +90,7 @@ $bgCardOpacity = intval($siteCfg['bg_card_opacity'] ?? 100);?>
     </div>
 </div>
 <!-- v6.0.0：i18n 运行时文案接入 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
 </body>
 </html>

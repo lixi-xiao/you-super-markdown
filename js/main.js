@@ -985,7 +985,7 @@
         var n = t.map(function(e) {
             // 有关联文章 → 点击跳文章详情；无 → 点击弹出完整公告弹窗
             var t = e.article ? ' data-file="' + escapeHTML(e.article) + '"' : ' data-ann-id="' + escapeHTML(e.id) + '"';
-            var n = e.cover ? '<div class="ann-card-media"><img class="ann-card-cover" src="' + escapeHTML(e.cover) + '" alt="" loading="lazy" onerror="this.parentNode.style.display=\'none\'"><div class="ann-card-cover-ink"></div></div>' : "";
+            var n = e.cover ? '<div class="ann-card-media"><img class="ann-card-cover" src="' + escapeHTML(e.cover) + '" alt="" loading="lazy" data-ysm-error="parentHide"><div class="ann-card-cover-ink"></div></div>' : "";
             var i = e.type === "update" ? '<span class="ann-card-type update"><svg viewBox="0 0 24 24" width="12" height="12"><path d="M20 6L9 17l-5-5"/></svg>' + TK('js.002') + '</span>' : '<span class="ann-card-type manual">' + TK('js.003') + '</span>';
             var a = (e.tags || []).map(function(e) {
                 return '<span class="ann-card-tag">#' + escapeHTML(e) + "</span>";
@@ -1070,7 +1070,8 @@
                 });
                 return "@@YSM_VIDEO_" + (a.length - 1) + "@@";
             });
-            i.innerHTML = marked.parse(s);
+            // v6.4.9：公告正文进入 DOM 前统一经 DOMPurify 白名单净化（防存储型 XSS）。
+            i.innerHTML = window.ysmSanitizeHtml(marked.parse(s));
             // v3.3.0：公告视频渲染（仅站内 data/videos/；外链按纯文本保留）
                         renderYmVideos(i, a);
             // v3.3.2：公告正文图片懒加载
@@ -1226,7 +1227,7 @@
             E.textContent = Me.length ? TK('js.012') : TK('js.013');
             return;
         }
-        x.innerHTML = e.map((e, t) => `\n            <div class="doc-card" data-heat="${escapeHTML(e.heat || "normal")}" data-views="${e.views || 0}" data-views30="${e.views30 || 0}" data-filename="${escapeHTML(e.name)}" style="animation-delay:${t * .05}s">\n                ${e.cover ? `<div class="doc-cover"><img src="${escapeHTML(cardCover(e.cover))}" alt="" loading="lazy" onerror="this.parentNode.style.display='none'"></div>` : ""}\n                <div class="card-title">${e.pinned ? '<span class="card-pin-icon" title="' + TK('js.014') + '"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2z" fill="currentColor" stroke="none"/></svg></span>' : ""}${escapeHTML(e.displayName)}</div>\n                <div class="card-meta">\n                    <span><span class="meta-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>${e.modified}</span>\n                    <span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>${e.wordCount}字</span>\n                    ${e.category ? `<span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>${escapeHTML(e.category)}</span>` : ""}\n                    ${(e.views || 0) > 0 ? `<span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>${e.views}</span>` : ""}\n                </div>\n                <div class="card-excerpt">${escapeHTML(e.excerpt || "")}</div>\n                <div class="card-tags">${e.tags.map(e => `<span class="tag${isTagSelected(e) ? " active" : ""}" data-tag="${escapeHTML(e)}">#${escapeHTML(e)}</span>`).join("")}</div></div>`).join("");
+        x.innerHTML = e.map((e, t) => `\n            <div class="doc-card" data-heat="${escapeHTML(e.heat || "normal")}" data-views="${e.views || 0}" data-views30="${e.views30 || 0}" data-filename="${escapeHTML(e.name)}" style="animation-delay:${t * .05}s">\n                ${e.cover ? `<div class="doc-cover"><img src="${escapeHTML(cardCover(e.cover))}" alt="" loading="lazy" data-ysm-error="parentHide"></div>` : ""}\n                <div class="card-title">${e.pinned ? '<span class="card-pin-icon" title="' + TK('js.014') + '"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2z" fill="currentColor" stroke="none"/></svg></span>' : ""}${escapeHTML(e.displayName)}</div>\n                <div class="card-meta">\n                    <span><span class="meta-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>${e.modified}</span>\n                    <span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>${e.wordCount}字</span>\n                    ${e.category ? `<span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>${escapeHTML(e.category)}</span>` : ""}\n                    ${(e.views || 0) > 0 ? `<span><span class="meta-icon"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>${e.views}</span>` : ""}\n                </div>\n                <div class="card-excerpt">${escapeHTML(e.excerpt || "")}</div>\n                <div class="card-tags">${e.tags.map(e => `<span class="tag${isTagSelected(e) ? " active" : ""}" data-tag="${escapeHTML(e)}">#${escapeHTML(e)}</span>`).join("")}</div></div>`).join("");
         document.querySelectorAll(".doc-card").forEach(e => e.addEventListener("click", () => loadFile(e.dataset.filename)));
         // v4.0.0：卡片标签点击 → 标签聚合过滤（阻止冒泡，避免误触进入文章）
                 document.querySelectorAll(".doc-card .card-tags .tag").forEach(e => {
@@ -1989,7 +1990,8 @@
             o = o.replace(/^(<!--.*?-->)?\s*#\s+.*\r?\n?/, "");
             // v4.9.2-fix：先保护 \(...\)/\[...\] 定界符（CommonMark 会剥反斜杠），再交给 marked 渲染
                         o = protectLatexDelims(o);
-            const c = typeof marked !== "undefined" ? marked.parse(o) : "<pre>" + escapeHTML(o) + "</pre>";
+            // v6.4.9：文章正文进入 DOM 前统一经 DOMPurify 白名单净化（防存储型 XSS）。
+            const c = typeof marked !== "undefined" ? window.ysmSanitizeHtml(marked.parse(o)) : "<pre>" + escapeHTML(o) + "</pre>";
             w.innerHTML = buildDocHeader(s) + c + buildBottomCards(s);
             w.querySelectorAll("table").forEach(e => {
                 if (!e.parentElement.classList.contains("table-wrapper")) {
@@ -2497,7 +2499,7 @@
         const i = cmtEscape((t || "?").charAt(0));
         // v2.10.0：优先使用自定义头像（data/avatars/...），未上传时回退 QQ 头像
                 const a = e ? e : n ? "api.php?action=avatar&account=" + encodeURIComponent(n) : "";
-        if (a) return '<img src="' + cmtEscape(a) + '" alt="" class="cmt-avatar-img" onerror="this.style.display=\'none\';this.parentNode.querySelector(\'.cmt-avatar-text\').style.display=\'flex\'"/><span class="cmt-avatar-text" style="display:none">' + i + "</span>";
+        if (a) return '<img src="' + cmtEscape(a) + '" alt="" class="cmt-avatar-img" data-ysm-error="avatarHide"/><span class="cmt-avatar-text" style="display:none">' + i + "</span>";
         return '<span class="cmt-avatar-text">' + i + "</span>";
     }
     function cmtOpenModal(e) {
@@ -2531,7 +2533,7 @@
                         const e = document.getElementById("cmtProfileAvatar");
             if (e) {
                 const t = vn.avatar || "";
-                e.innerHTML = t ? '<img src="' + cmtEscape(t) + '" alt="" onerror="this.style.display=\'none\'">' : "";
+                e.innerHTML = t ? '<img src="' + cmtEscape(t) + '" alt="" data-ysm-error="hide">' : "";
             }
             const t = document.getElementById("cmtProfileEmailWrap");
             if (t) t.style.display = At ? "block" : "none";
@@ -3058,7 +3060,7 @@
             if (e.success) {
                 vn.avatar = e.avatar;
                 const t = document.getElementById("cmtProfileAvatar");
-                if (t) t.innerHTML = '<img src="' + cmtEscape(e.avatar) + '" alt="" onerror="this.style.display=\'none\'">';
+                if (t) t.innerHTML = '<img src="' + cmtEscape(e.avatar) + '" alt="" data-ysm-error="hide">';
                 tn.textContent = "";
                 showToast(TK('js.124'));
                 cmtUpdateUI();
@@ -3211,7 +3213,7 @@
             if (et) {
                 const t = vn.avatar || "";
                 if (t) {
-                    et.innerHTML = '<img src="' + cmtEscape(t) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.style.display=\'none\'">';
+                    et.innerHTML = '<img src="' + cmtEscape(t) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" data-ysm-error="hide">';
                 } else {
                     et.textContent = e.charAt(0);
                 }
@@ -3934,20 +3936,21 @@
                     musicUpdateModeIcon();
                 }
             } else if (e.error) {
-                P.innerHTML = escHtml(e.error) + '，<a href="javascript:void(0)" id="musicRetry">' + TK('js.149') + '</a>';
+                P.innerHTML = escHtml(e.error) + '，<a href="#" id="musicRetry">' + TK('js.149') + '</a>';
                 bindRetry();
             } else {
-                P.innerHTML = TK('js.150') + '，<a href="javascript:void(0)" id="musicRetry">' + TK('js.149') + '</a>';
+                P.innerHTML = TK('js.150') + '，<a href="#" id="musicRetry">' + TK('js.149') + '</a>';
                 bindRetry();
             }
         }).catch(function(e) {
-            P.innerHTML = TK('js.151').replace('{err}', escHtml(String(e))) + '，<a href="javascript:void(0)" id="musicRetry">' + TK('js.149') + '</a>';
+            P.innerHTML = TK('js.151').replace('{err}', escHtml(String(e))) + '，<a href="#" id="musicRetry">' + TK('js.149') + '</a>';
             bindRetry();
         });
     }
     function bindRetry() {
         var e = document.getElementById("musicRetry");
-        if (e) e.addEventListener("click", function() {
+        if (e) e.addEventListener("click", function(ev) {
+            ev.preventDefault();
             Wn = false;
             loadMusicHotSongs();
         });
@@ -3955,7 +3958,7 @@
     function renderMusicList() {
         var e = "";
         Vn.forEach(function(t, n) {
-            e += '<div class="music-item" data-index="' + n + '">' + '<div class="mi-idx">' + (n + 1) + "</div>" + '<div class="mi-cover"><img src="' + (t.cover || "") + '" alt="" loading="lazy" onerror="this.style.display=\'none\'"></div>' + '<div class="mi-info"><div class="mi-name">' + escHtml(t.name) + '</div><div class="mi-artist">' + escHtml(t.artist) + "</div></div>" + '<div class="mi-dur">' + fmtTime(t.duration / 1e3) + "</div>" + "</div>";
+            e += '<div class="music-item" data-index="' + n + '">' + '<div class="mi-idx">' + (n + 1) + "</div>" + '<div class="mi-cover"><img src="' + (t.cover || "") + '" alt="" loading="lazy" data-ysm-error="hide"></div>' + '<div class="mi-info"><div class="mi-name">' + escHtml(t.name) + '</div><div class="mi-artist">' + escHtml(t.artist) + "</div></div>" + '<div class="mi-dur">' + fmtTime(t.duration / 1e3) + "</div>" + "</div>";
         });
         // v4.7.4：只渲染歌曲容器（平台/榜单 chips 在 #musicList 里，不再被覆盖）
                 if (ti) ti.innerHTML = e;
@@ -4565,7 +4568,7 @@
                     var u = t.charAt(0).toUpperCase();
                     // v2.11.1：API 返回的 account 已打码，头像一律用 avatar 字段（不再用 account 拼 URL）
                                         if (e.avatar) {
-                        a.innerHTML = '<img src="' + escHtml(e.avatar) + '" alt="" onerror="this.style.display=\'none\';this.parentNode.textContent=\'' + escHtml(u) + "'\">";
+                        a.innerHTML = '<img src="' + escHtml(e.avatar) + '" alt="" data-ysm-error="avatarInitial" data-ysm-fallback="' + escHtml(u) + '">';
                     } else {
                         a.textContent = u;
                     }

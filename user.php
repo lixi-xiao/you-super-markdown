@@ -8,6 +8,7 @@ require_once __DIR__ . '/utils.php';
 require_once __DIR__ . '/lib/i18n.php';
 // v6.1.0：服务端输出层 i18n
 secureSessionStart();
+ysmCspSendHeader();
 
 $id = trim($_GET['id'] ?? '');
 $u = get_public_user($id);
@@ -17,7 +18,8 @@ $siteTitle = $siteConfig['site_title'] ?? 'You Super Markdown';
 if (!$u) {
     http_response_code(404);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>404 - ' . htmlspecialchars($siteTitle) . '</title><link rel="stylesheet" href="css/style.css?v=' . @filemtime(__DIR__ . '/css/style.css') . '"></head>';
+    echo '<!DOCTYPE html><html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>404 - ' . htmlspecialchars($siteTitle) . '</title><link rel="stylesheet" href="css/style.css?v=' . @filemtime(__DIR__ . '/css/style.css') . '"></head>';
     echo '<body style="background:var(--bg)"><div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px"><div style="font-size:64px;font-weight:800;color:var(--accent)">404</div><div style="color:var(--text-muted)">' . t('user.001') . '</div><a href="./" style="color:var(--accent);text-decoration:none">' . t('user.002') . '</a></div></body></html>';
     exit;
 }
@@ -34,6 +36,8 @@ $initial = mb_substr($u['nickname'] ?: '?', 0, 1, 'UTF-8');
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars(ysmLocale()) ?>">
 <head>
+<script src="js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($u['nickname']) ?> - <?= t('user.004') ?> - <?= htmlspecialchars($siteTitle) ?></title>
@@ -88,7 +92,7 @@ $initial = mb_substr($u['nickname'] ?: '?', 0, 1, 'UTF-8');
 <div class="up-wrap">
     <div class="up-card">
         <div class="up-avatar">
-            <?php if ($avatarSrc): ?><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" onerror="this.style.display='none';this.parentNode.textContent='<?= htmlspecialchars($initial) ?>'"><?php endif; ?>
+            <?php if ($avatarSrc): ?><img src="<?= htmlspecialchars($avatarSrc) ?>" alt="" data-ysm-error="avatarInitial" data-ysm-fallback="<?= htmlspecialchars($initial, ENT_QUOTES) ?>"><?php endif; ?>
         </div>
         <div class="up-name"><?= htmlspecialchars($u['nickname']) ?><span class="up-badge <?= $roleBadgeClass ?>"><?= htmlspecialchars($roleLabel) ?></span></div>
         <div class="up-sign"><?= htmlspecialchars($u['signature'] ?: '这个人很懒，还没有留下签名~') ?></div>
@@ -100,7 +104,7 @@ $initial = mb_substr($u['nickname'] ?: '?', 0, 1, 'UTF-8');
     </div>
 </div>
 <!-- v6.0.0：i18n 运行时文案接入 -->
-<script>window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
 </body>
 </html>

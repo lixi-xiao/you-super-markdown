@@ -162,11 +162,17 @@
         }
         body.innerHTML = '<div class="md-preview-empty">' + T('editor.080') + '</div>';
         ensureMarked().then(function () {
-            var html = (typeof window.marked !== 'undefined') ? window.marked.parse(md) : '<pre>' + md + '</pre>';
             body.innerHTML = '<div class="md-preview-content markdown-body"></div>';
             var box = body.querySelector('.md-preview-content');
-            box.innerHTML = html;
-            sanitize(box);
+            // v6.4.9：先在字符串阶段经 DOMPurify 净化，再写入 DOM（旧实现先 innerHTML 再清洗，
+            // 可能在清洗前触发 onerror/onload，且黑名单漏 iframe/svg/实体编码 javascript:）。
+            if (typeof window.marked !== 'undefined' && typeof window.ysmSanitizeHtml === 'function') {
+                box.innerHTML = window.ysmSanitizeHtml(window.marked.parse(md));
+            } else {
+                var pre = document.createElement('pre');
+                pre.textContent = md;
+                box.appendChild(pre);
+            }
             return ensureHljs().then(function () {
                 Array.prototype.forEach.call(box.querySelectorAll('pre code'), function (c) {
                     try { window.hljs.highlightElement(c); } catch (e) { /* 忽略单块失败 */ }

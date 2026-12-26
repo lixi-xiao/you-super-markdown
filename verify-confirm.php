@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/utils.php';
 // v6.1.0：服务端输出层 i18n
+ysmCspSendHeader();
 
 $siteCfg = loadSiteConfig();
 $title = $siteCfg['site_title'] ?? 'You Super Markdown';
@@ -33,11 +34,13 @@ if (!$row) {
 <!DOCTYPE html>
 <html lang="<?= ysmLocale() ?>">
 <head>
+<script src="js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('verify.010') ?> - <?= htmlspecialchars($title) ?></title>
-<script>window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<script src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
+<script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= ysmCspNonceValue() ?>" src="/js/i18n.js?v=<?= @filemtime(__DIR__ . '/js/i18n.js') ?>"></script>
 <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {

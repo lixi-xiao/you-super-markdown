@@ -450,7 +450,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?= ysmLocale() ?>" data-admin="station">
+<html lang="<?= ysmLocale() ?>" data-admin="station" data-ui="ops">
 <head>
 <script src="../js/ysm-actions.js?v=<?= @filemtime(__DIR__ . '/../js/ysm-actions.js') ?>" nonce="<?= ysmCspNonceValue() ?>"></script>
 
@@ -458,6 +458,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= t('admin.606') ?> - <?= htmlspecialchars($siteTitle) ?></title>
 <link rel="stylesheet" href="../css/admin.css?v=<?= @filemtime(__DIR__ . '/../css/admin.css') ?>">
+<link rel="stylesheet" href="../css/admin-ops.css?v=<?= @filemtime(__DIR__ . '/../css/admin-ops.css') ?>">
 <!-- v6.1.0：后台 JS 动态文案（弹窗/提示/异步渲染）运行时翻译 -->
 <script nonce="<?= ysmCspNonceValue() ?>">window.I18N = <?= json_encode(ysmClientI18n('admin'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script nonce="<?= ysmCspNonceValue() ?>" src="../js/i18n.js?v=<?= @filemtime(__DIR__ . '/../js/i18n.js') ?>"></script>
@@ -466,7 +467,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 
 <!-- v3.1.5：移动端顶栏（菜单按钮融入顶栏，与后台统一视觉） -->
 <div class="mobile-topbar" id="mobileTopbar">
-    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('station.001') ?>">
+    <button class="mobile-menu-btn" id="mobileMenuBtn" data-ysm-click="toggleSidebar" aria-label="<?= t('station.001') ?>" aria-controls="sidebar" aria-expanded="false">
         <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div class="mobile-topbar-title"><?= t('station.002') ?></div>
@@ -825,9 +826,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 updatePreview();
             });
         });
-        window.testApiUrl = function() { var url = bgApiUrl.value.trim(); if (!url) return; var result = document.getElementById('apiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">测试中...</span>'; var img = new Image(); img.onload = function() { previewApiSrc = url; result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div style="font-size:12px;color:#16a34a;margin-top:4px">✓ API 可用</div>'; updatePreview(); }; img.onerror = function() { result.innerHTML = '<div style="font-size:12px;color:#dc2626">✗ 无法加载图片</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
+        window.testApiUrl = function() { var url = bgApiUrl.value.trim(); if (!url) return; var result = document.getElementById('apiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">测试中...</span>'; var img = new Image(); img.onload = function() { previewApiSrc = url; result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div class="ops-inline-ok ops-inline-sm">✓ API 可用</div>'; updatePreview(); }; img.onerror = function() { result.innerHTML = '<div class="ops-inline-danger ops-inline-sm">✗ 无法加载图片</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
         // v4.2.4：卡片封面 API 测试（仅探测可加载性，实际抓取走服务端池化代理）
-        window.testCardCoverApi = function() { var input = document.getElementById('cardCoverApiInput'); var url = input.value.trim(); if (!url) return; var result = document.getElementById('cardCoverApiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">测试中...</span>'; var img = new Image(); img.onload = function() { result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div style="font-size:12px;color:#16a34a;margin-top:4px">✓ 图片可访问</div>'; }; img.onerror = function() { result.innerHTML = '<div style="font-size:12px;color:#dc2626">✗ 无法加载图片</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
+        window.testCardCoverApi = function() { var input = document.getElementById('cardCoverApiInput'); var url = input.value.trim(); if (!url) return; var result = document.getElementById('cardCoverApiTestResult'); result.innerHTML = '<span style="color:var(--text-muted);font-size:13px">测试中...</span>'; var img = new Image(); img.onload = function() { result.innerHTML = '<div class="img-preview-thumb"><img src="'+url+'" style="max-width:200px;max-height:120px"></div><div class="ops-inline-ok ops-inline-sm">✓ 图片可访问</div>'; }; img.onerror = function() { result.innerHTML = '<div class="ops-inline-danger ops-inline-sm">✗ 无法加载图片</div>'; }; img.src = url + (url.indexOf('?')>=0?'&':'?') + '_t=' + Date.now(); };
         bgApiUrl.addEventListener('input', function() { previewApiSrc = ''; updatePreview(); });
         blurToggle.addEventListener('change', function() { blurLevelWrap.style.display = blurToggle.checked ? 'block' : 'none'; updatePreview(); });
         blurSlider.addEventListener('input', function() { blurVal.textContent = blurSlider.value + 'px'; updatePreview(); });
@@ -1031,10 +1032,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 <td><?= $tr['cnt'] ?></td>
                 <td><?= date('m-d H:i', (int)$tr['last_ts']) ?></td>
                 <td>
-                    <?php if ($locked > 0): ?><span style="color:#e5484d;font-weight:600"><?= t('common.locked_remain', ['n' => ceil($locked / 60)]) ?></span>
-                    <?php elseif ($tr['score'] >= 200): ?><span style="color:#e5484d;font-weight:600"><?= t('admin.459') ?></span>
-                    <?php elseif ($tr['score'] >= 100): ?><span style="color:#f5a623;font-weight:600"><?= t('admin.460') ?></span>
-                    <?php elseif ($tr['score'] >= 50): ?><span style="color:#f5a623"><?= t('admin.461') ?></span>
+                    <?php if ($locked > 0): ?><span class="ops-inline-danger ops-strong"><?= t('common.locked_remain', ['n' => ceil($locked / 60)]) ?></span>
+                    <?php elseif ($tr['score'] >= 200): ?><span class="ops-inline-danger ops-strong"><?= t('admin.459') ?></span>
+                    <?php elseif ($tr['score'] >= 100): ?><span class="ops-inline-warn ops-strong"><?= t('admin.460') ?></span>
+                    <?php elseif ($tr['score'] >= 50): ?><span class="ops-inline-warn"><?= t('admin.461') ?></span>
                     <?php else: ?><span style="color:var(--text-muted)"><?= t('station.136') ?></span><?php endif; ?>
                 </td>
             </tr>
@@ -1412,11 +1413,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             $sizeTxt = $img['size'] >= 1048576 ? number_format($img['size'] / 1048576, 1) . ' MB' : number_format($img['size'] / 1024, 0) . ' KB';
             ?>
             <tr>
-                <td><a href="../data/images/<?= urlencode($img['name']) ?>" target="_blank"><img src="../img.php?src=<?= urlencode('/data/images/' . $img['name']) ?>&w=120" alt="" style="max-width:80px;max-height:48px;border-radius:6px;object-fit:cover;background:#f1f5f9"></a></td>
+                <td><a href="../data/images/<?= urlencode($img['name']) ?>" target="_blank"><img src="../img.php?src=<?= urlencode('/data/images/' . $img['name']) ?>&w=120" alt="" class="ops-img-thumb"></a></td>
                 <td style="word-break:break-all"><?= htmlspecialchars($img['name']) ?></td>
                 <td><?= $sizeTxt ?></td>
                 <td><?= htmlspecialchars($img['modified']) ?></td>
-                <td><?= $ref > 0 ? '<span style="color:#2563eb">' . t('station.ref_count', ['n' => $ref]) . '</span>' : '<span style="color:#94a3b8">' . t('station.unused') . '</span>' ?></td>
+                <td><?= $ref > 0 ? '<span class="ops-inline-info">' . t('station.ref_count', ['n' => $ref]) . '</span>' : '<span class="ops-inline-muted">' . t('station.unused') . '</span>' ?></td>
                 <td>
                     <form method="post" style="display:inline" data-confirm="<?= htmlspecialchars(t('station.122') . ($img['name']) . t('station.123') . ($ref > 0 ? "\n\n" . t('station.img_warn1') . $ref . t('station.img_warn2') : ''), ENT_QUOTES) ?>" data-ysm-submit="confirm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
@@ -1490,9 +1491,27 @@ function ysmConfirm(el) {
     return m === '' ? true : confirm(m);
 }
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
-    document.getElementById('sidebarOverlay').classList.toggle('active');
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb) return;
+    var open = !sb.classList.contains('open');
+    sb.classList.toggle('open', open);
+    if (ov) ov.classList.toggle('active', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && btn && window.matchMedia('(max-width: 768px)').matches && document.activeElement !== btn) btn.focus();
 }
+document.addEventListener('keydown', function(ev) {
+    if (ev.key !== 'Escape') return;
+    var sb = document.getElementById('sidebar');
+    var ov = document.getElementById('sidebarOverlay');
+    var btn = document.getElementById('mobileMenuBtn');
+    if (!sb || !sb.classList.contains('open')) return;
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    sb.classList.remove('open');
+    if (ov) ov.classList.remove('active');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+});
 // 登出走 POST + CSRF
 function bindLogoutSubmit(e) {
     e.preventDefault();

@@ -961,6 +961,7 @@ function toggleSidebar() {
 }
 document.addEventListener('keydown', function(ev) {
     if (ev.key !== 'Escape') return;
+    if (document.querySelector('.modal-overlay.active')) return;
     var sb = document.getElementById('sidebar');
     var ov = document.getElementById('sidebarOverlay');
     var btn = document.getElementById('mobileMenuBtn');
@@ -977,15 +978,60 @@ document.addEventListener('keydown', function(ev) {
         if (m.parentNode !== document.body) document.body.appendChild(m);
     });
 })();
-function closeModalById(id) { document.getElementById(id).classList.remove('active'); }
+var scModalState = null;
+function scModalFocusable(box) {
+    if (!box) return [];
+    return Array.prototype.filter.call(box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'), function(el) {
+        return !el.hidden && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
+    });
+}
+function scOpenModal(modal, initialFocus) {
+    if (!modal) return;
+    scModalState = { modal: modal, trigger: document.activeElement };
+    modal.classList.add('active');
+    var box = modal.querySelector('.modal-box');
+    var target = initialFocus || scModalFocusable(box)[0];
+    if (target) setTimeout(function() { try { target.focus(); } catch (e) {} }, 0);
+}
+function closeModalById(id) {
+    var m = document.getElementById(id);
+    if (!m) return;
+    m.classList.remove('active');
+    if (scModalState && scModalState.modal === m) {
+        var t = scModalState.trigger;
+        scModalState = null;
+        if (t && document.contains(t) && typeof t.focus === 'function') {
+            try { t.focus(); } catch (e) {}
+        }
+    }
+}
 document.querySelectorAll('.modal-overlay').forEach(function(m) {
-    m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('active'); });
+    m.addEventListener('click', function(e) { if (e.target === m) closeModalById(m.id); });
 });
-
+// 焦点陷阱：捕获阶段先于侧栏 Esc；弹窗打开时 Tab/Shift+Tab 不逃逸。
+document.addEventListener('keydown', function(ev) {
+    var modal = document.querySelector('.modal-overlay.active');
+    if (!modal) return;
+    if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        closeModalById(modal.id);
+        return;
+    }
+    if (ev.key !== 'Tab') return;
+    var box = modal.querySelector('.modal-box');
+    var items = scModalFocusable(box);
+    if (!items.length) { ev.preventDefault(); return; }
+    var first = items[0], last = items[items.length - 1], active = document.activeElement;
+    if (!box.contains(active)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); return; }
+    if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+}, true);
 function openDeleteConfirmModal(fn, dn) {
+    var dm = document.getElementById('deleteModal');
     document.getElementById('deleteModalText').textContent = TK('editor.058').replace('{name}', dn);
     document.getElementById('deleteConfirmFile').value = fn;
-    document.getElementById('deleteModal').classList.add('active');
+    scOpenModal(dm, dm.querySelector('.modal-actions .btn-outline'));
 }
 
 // 方法切换（v3.3.1-fix：富媒体 tab 激活时隐藏纯文档通用字段区，避免字段重复）
@@ -1136,7 +1182,8 @@ function openArticleEditor(fn) {
     document.getElementById('imageUploadHint').textContent = '';
     var annChk = document.getElementById('editAsAnnounce');
     if (annChk) annChk.checked = false;
-    document.getElementById('editModal').classList.add('active');
+    var em = document.getElementById('editModal');
+    scOpenModal(em, em.querySelector('.modal-close'));
     fetch('sc.php?action=get_content&file=' + encodeURIComponent(fn))
         .then(function(r) { return r.json(); })
         .then(function(d) {

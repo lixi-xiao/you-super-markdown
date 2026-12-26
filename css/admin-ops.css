@@ -2060,3 +2060,27 @@ html[data-ui="ops"][data-page="editor"] .table-wrap > table.tbl-xwide td:nth-chi
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+/* 切片4复审：编辑弹窗真正加宽；主操作作为滚动容器内的粘性底栏。 */
+html[data-ui="ops"][data-page="editor"] #editModal .modal-box {
+    width: min(720px, calc(100vw - 32px));
+    max-width: 720px;
+}
+
+html[data-ui="ops"][data-page="editor"] #editModal .modal-body {
+    padding-bottom: 0;
+}
+
+html[data-ui="ops"][data-page="editor"] #editModal .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 12px 0 16px;
+    background: var(--ops-surface);
+    border-top: 1px solid var(--ops-line);
+}

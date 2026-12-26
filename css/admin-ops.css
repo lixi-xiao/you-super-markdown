@@ -2084,3 +2084,60 @@ html[data-ui="ops"][data-page="editor"] #editModal .modal-actions {
     background: var(--ops-surface);
     border-top: 1px solid var(--ops-line);
 }
+
+/* ============================================================
+   发布前 beta AI 兼容层（master 无 AI DOM 时零命中选择器）
+   ============================================================ */
+html[data-ui="ops"] .ai-btn-primary,
+html[data-ui="ops"] .ai-btn-primary:hover,
+html[data-ui="ops"] .ai-btn-primary:focus,
+html[data-ui="ops"] .ai-btn-primary:focus-visible,
+html[data-ui="ops"] .ai-btn-primary:active {
+    background: var(--ops-ink);
+    border-color: var(--ops-ink);
+    color: #121416;
+    box-shadow: none;
+}
+
+html[data-ui="ops"] .ai-btn-primary:hover {
+    background: #FBFAF6;
+    border-color: #FBFAF6;
+}
+
+html[data-ui="ops"] .ai-btn-primary:focus-visible {
+    outline: 2px solid var(--ops-accent);
+    outline-offset: 2px;
+}
+
+html[data-ui="ops"] .ai-btn-primary:disabled {
+    opacity: 1;
+    background: var(--ops-raised);
+    border-color: var(--ops-line-strong);
+    color: var(--ops-ink-3);
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+html[data-ui="ops"] .ai-drawer-title::before {
+    background: var(--ops-raised);
+    color: var(--ops-ink);
+    border: 1px solid var(--ops-line-strong);
+}
+
+/* 抽屉打开态：仅在 AI 抽屉实际显示（其余情况保持原布局）时让编辑弹窗让位。 */
+@media (min-width: 901px) {
+    html[data-ui="ops"] body:has(#aiDrawer[style*="flex"]) #editModal {
+        padding-right: 456px;
+    }
+
+    html[data-ui="ops"] body:has(#aiDrawer[style*="flex"]) #editModal .modal-box {
+        width: min(720px, calc(100vw - 32px - 456px));
+    }
+}
+
+@media (max-width: 900px) {
+    html[data-ui="ops"] body:has(#aiDrawer[style*="flex"]) .ai-drawer {
+        width: 100vw;
+        max-width: 100vw;
+    }
+}

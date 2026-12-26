@@ -1008,8 +1008,76 @@ function closeModalById(id) {
 document.querySelectorAll('.modal-overlay').forEach(function(m) {
     m.addEventListener('click', function(e) { if (e.target === m) closeModalById(m.id); });
 });
-// 焦点陷阱：捕获阶段先于侧栏 Esc；弹窗打开时 Tab/Shift+Tab 不逃逸。
+// beta AI 顶层（隐私确认 / 写作抽屉）焦点协调；master 无这些 DOM 时全部 no-op。
+var scAiSeen = null;
+function scAiLayerState() {
+    var pm = document.getElementById('aiPrivacyMask');
+    var dw = document.getElementById('aiDrawer');
+    function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none'; }
+    if (shown(pm)) return { type: 'privacy', el: pm, box: pm.querySelector('.ai-privacy-box') || pm };
+    if (shown(dw)) return { type: 'drawer', el: dw, box: dw };
+    return null;
+}
+function scFocusAiReturn() {
+    var ta = document.getElementById('editContent');
+    if (ta && ta.getClientRects().length > 0 && !ta.disabled) { try { ta.focus(); return; } catch (e) {} }
+    var btn = document.getElementById('btnAiWrite');
+    if (btn && btn.getClientRects().length > 0) { try { btn.focus(); return; } catch (e) {} }
+}
+function scCloseAiLayer(layer) {
+    if (layer.type === 'privacy') {
+        var cancel = document.getElementById('aiPrivacyCancel');
+        if (cancel) cancel.click(); else layer.el.style.display = 'none';
+    } else {
+        var close = document.getElementById('aiDrawerClose');
+        if (close) close.click(); else layer.el.style.display = 'none';
+    }
+    setTimeout(scFocusAiReturn, 0);
+}
+function scSyncAiFocus() {
+    var layer = scAiLayerState();
+    if (!layer) {
+        var was = scAiSeen;
+        scAiSeen = null;
+        if (was) setTimeout(function() {
+            var a = document.activeElement;
+            if (!a || a === document.body || !a.getClientRects().length) scFocusAiReturn();
+        }, 0);
+        return;
+    }
+    if (scAiSeen === layer.type) return;
+    scAiSeen = layer.type;
+    var target = layer.type === 'privacy' ? document.getElementById('aiPrivacyCancel') : document.getElementById('aiDrawerClose');
+    if (target) setTimeout(function() { try { target.focus(); } catch (e) {} }, 0);
+}
+(function() {
+    var pm = document.getElementById('aiPrivacyMask');
+    var dw = document.getElementById('aiDrawer');
+    if (!pm && !dw) return;
+    var mo = new MutationObserver(scSyncAiFocus);
+    [pm, dw].forEach(function(el) { if (el) mo.observe(el, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); });
+    scSyncAiFocus();
+})();
+// 焦点陷阱：AI 隐私层 > AI 抽屉 > 编辑/删除弹窗；各层先处理 Esc/Tab，再交还给下一层。
 document.addEventListener('keydown', function(ev) {
+    var ai = scAiLayerState();
+    if (ai) {
+        if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            scCloseAiLayer(ai);
+            return;
+        }
+        if (ev.key !== 'Tab') return;
+        var aiItems = scModalFocusable(ai.box);
+        if (!aiItems.length) { ev.preventDefault(); return; }
+        var aiFirst = aiItems[0], aiLast = aiItems[aiItems.length - 1], aiActive = document.activeElement;
+        ev.preventDefault();
+        if (!ai.box.contains(aiActive)) { (ev.shiftKey ? aiLast : aiFirst).focus(); return; }
+        if (ev.shiftKey) (aiActive === aiFirst ? aiLast : aiItems[Math.max(0, aiItems.indexOf(aiActive) - 1)]).focus();
+        else (aiActive === aiLast ? aiFirst : aiItems[Math.min(aiItems.length - 1, aiItems.indexOf(aiActive) + 1)]).focus();
+        return;
+    }
     var modal = document.querySelector('.modal-overlay.active');
     if (!modal) return;
     if (ev.key === 'Escape') {

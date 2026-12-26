@@ -83,7 +83,8 @@
             if (el.dataset && el.dataset.ppUrl) location.href = el.dataset.ppUrl.replace("__PP__", el.value);
         },
         pgGo: function (el) {
-            var i = el.previousElementSibling;
+            // v6.4.10：输入框 change / Enter 用自身；「前往」按钮仍取紧邻的输入框。
+            var i = (el.tagName === "INPUT") ? el : el.previousElementSibling;
             if (i && i.value && i.dataset && i.dataset.pgUrl) location.href = i.dataset.pgUrl.replace("__PG__", i.value);
         }
     };
@@ -113,6 +114,15 @@
     ["click", "change", "submit"].forEach(function (type) {
         document.addEventListener(type, function (ev) { dispatch(type, ev); }, false);
     });
+    // v6.4.10：Enter 键受控触发（data-ysm-enter="动作"），空值不跳转；防止输入框所在表单被误提交。
+    document.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter") return;
+        var t = ev.target;
+        var el = (t && t.closest) ? t.closest("[data-ysm-enter]") : null;
+        if (!el) return;
+        ev.preventDefault();
+        dispatch("enter", ev);
+    }, false);
     // error 事件不冒泡，用捕获阶段统一处理图片加载失败。
     document.addEventListener("error", function (ev) {
         var el = (ev.target && ev.target.closest) ? ev.target.closest("[data-ysm-error]") : null;

@@ -164,8 +164,28 @@ case $OS in
         ;;
 esac
 
-# 安装 Python 依赖
-pip3 install inotify 2>/dev/null || warn "inotify 安装失败，将使用轮询模式"
+# 安装 Python 依赖：守护进程的实时文件监控依赖 Python 的 inotify 模块（v6.4.8 修复）
+# 背景：Ubuntu 24.04 起 pip3 受 PEP 668（externally-managed-environment）限制，直接
+#       `pip3 install inotify` 必败且原写法把错误静默丢弃 → 守护进程只能降级为 5 秒轮询。
+#       改为优先安装发行版自带的 python3-inotify，未就绪再回退 pip（允许系统级写入）。
+install_python_inotify() {
+    python3 -c "import inotify.adapters" >/dev/null 2>&1 && return 0
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get install -y python3-inotify >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then
+        dnf install -y python3-inotify >/dev/null 2>&1 || true
+    elif command -v yum >/dev/null 2>&1; then
+        yum install -y python3-inotify >/dev/null 2>&1 || true
+    fi
+    python3 -c "import inotify.adapters" >/dev/null 2>&1 && return 0
+    python3 -m pip install --break-system-packages inotify >/dev/null 2>&1 || pip3 install inotify >/dev/null 2>&1 || true
+    python3 -c "import inotify.adapters" >/dev/null 2>&1
+}
+if install_python_inotify; then
+    log "inotify 依赖已就绪（守护进程实时文件监控可用）"
+else
+    warn "inotify 安装失败，守护进程将降级为 5 秒轮询模式；可稍后执行 sudo ysm-admin deps 补装"
+fi
 
 # 配置 PHP 时区与系统一致（v2.8.0：PHP 默认 UTC 会导致邮件/日志时间戳慢 8 小时）
 configure_php_timezone() {
